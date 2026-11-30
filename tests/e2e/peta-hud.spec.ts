@@ -17,7 +17,7 @@ async function bukaPeta(page: Page, request: APIRequestContext) {
         nama: `HUD Peta E2E ${Date.now()}`,
         kategori: "TRAFO",
         file: "hud-peta.csv",
-        titik: [{ deskripsi: "HUD-1A", x: 107.6, y: -6.91 }],
+        titik: [{ deskripsi: "HUD-1A", x: 107.605, y: -6.91 }],
       },
     })
   ).json();
@@ -28,7 +28,7 @@ async function bukaPeta(page: Page, request: APIRequestContext) {
         nama: `HUD Peta E2E ${Date.now()}`,
         masterIds: [master.id],
         toleransi: 15,
-        titik: [{ deskripsi: "HUD-1A", x: 107.6, y: -6.91 }],
+        titik: [{ deskripsi: "HUD-1A", x: 107.605, y: -6.91 }],
       },
     })
   ).json();
@@ -36,6 +36,47 @@ async function bukaPeta(page: Page, request: APIRequestContext) {
   await expect(page.locator(".intro")).toHaveCount(0);
   return page.getByRole("region", { name: "Peta koordinat interaktif" });
 }
+
+test("klik titik tinjauan menimpa titik master tetap membuka inspeksi", async ({
+  page,
+  request,
+}) => {
+  await masuk(request);
+  await masuk(page);
+  const master = await (
+    await request.post("/api/master", {
+      data: {
+        batchId: randomUUID(),
+        nama: `Overlap Master ${Date.now()}`,
+        kategori: "TRAFO",
+        file: "overlap.csv",
+        titik: [{ deskripsi: "OVERLAP-1", x: 107.605, y: -6.91 }],
+      },
+    })
+  ).json();
+  const sesi = await (
+    await request.post("/api/cocokkan", {
+      data: {
+        batchId: randomUUID(),
+        nama: `Overlap Sesi ${Date.now()}`,
+        masterIds: [master.id],
+        toleransi: 15,
+        titik: [{ deskripsi: "OVERLAP-1", x: 107.605, y: -6.91 }],
+      },
+    })
+  ).json();
+  await page.goto(`/ruang-kerja?sesi=${sesi.id}`);
+  const peta = page.getByRole("region", { name: "Peta koordinat interaktif" });
+  await expect(peta).toHaveAttribute("data-ready", "true", { timeout: 30000 });
+
+  const box = await peta.boundingBox();
+  await peta.click({
+    position: { x: box!.width / 2, y: box!.height / 2 },
+  });
+  await expect(
+    page.getByRole("complementary", { name: "Inspeksi titik" }),
+  ).toBeVisible();
+});
 
 test("kanvas peta memiliki HUD cursor dan legenda ringkas", async ({
   page,

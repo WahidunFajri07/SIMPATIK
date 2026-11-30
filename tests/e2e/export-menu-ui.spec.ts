@@ -39,3 +39,28 @@ test("ruang kerja menata menu ekspor dan urutan kolom", async ({ page }) => {
   });
   await expect(page.locator(".session-menu")).toHaveCount(0);
 });
+
+test("kontrol peta berada di bawah kartu inspeksi", async ({ page }) => {
+  await masuk(page);
+  await page.goto("/ruang-kerja?baru=1");
+  await expect(page.locator(".intro")).toHaveCount(0);
+  await page
+    .getByLabel("Pilih file data")
+    .setInputFiles("public/contoh/Data_Tinjauan_Campuran.csv");
+  await page
+    .getByRole("button", { name: "Mulai pencocokan", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.locator(".data-row").first().click();
+  await page.getByRole("button", { name: "Lihat detail", exact: true }).click();
+
+  const card = page.getByRole("complementary", { name: "Inspeksi titik" });
+  const controls = page.locator(".map-controls");
+  await expect(card).toHaveClass(/inspection-card-detail/);
+  await expect(controls).toBeVisible();
+  const [cardLayer, controlsLayer] = await Promise.all([
+    card.evaluate((element) => Number(getComputedStyle(element).zIndex)),
+    controls.evaluate((element) => Number(getComputedStyle(element).zIndex)),
+  ]);
+  expect(cardLayer).toBeGreaterThan(controlsLayer);
+});

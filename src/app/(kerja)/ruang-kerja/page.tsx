@@ -32,6 +32,7 @@ export default function Page() {
     [sesi, setSesi] = useState<Sesi | null>(null),
     [hasil, setHasil] = useState<Hasil[]>([]),
     [selected, setSelected] = useState<Hasil | null>(null),
+    [focus, setFocus] = useState<"A" | "B">("B"),
     [height, setHeight] = useState(45),
     [upload, setUpload] = useState(false),
     [menu, setMenu] = useState(false),
@@ -142,8 +143,12 @@ export default function Page() {
         selected={selected}
         onSelect={(id) => {
           const h = hasil.find((h) => h.id === id);
-          if (h) setSelected(h);
+          if (h) {
+            setSelected(h);
+            setFocus("B");
+          }
         }}
+        focus={focus}
         refresh={refresh}
         drawerHeight={height}
         statusFilter={mapFilter}
@@ -218,6 +223,8 @@ export default function Page() {
       {selected && height < 70 && (
         <KartuInspeksi
           hasil={selected}
+          focus={focus}
+          onMapFocus={setFocus}
           onClose={() => setSelected(null)}
           onUpdate={update}
         />
@@ -227,6 +234,7 @@ export default function Page() {
         sesi={sesi}
         selectedId={selected?.id}
         onSelect={(h) => {
+          setFocus("B");
           setSelected(h);
           if (height > 70) setHeight(45);
         }}

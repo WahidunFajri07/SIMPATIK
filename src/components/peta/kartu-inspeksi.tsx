@@ -22,10 +22,14 @@ export function KartuInspeksi({
   hasil: h,
   onClose,
   onUpdate,
+  focus,
+  onMapFocus,
 }: {
   hasil: Hasil;
   onClose: () => void;
   onUpdate: (h: Hasil) => void;
+  focus: "A" | "B";
+  onMapFocus: (focus: "A" | "B") => void;
 }) {
   const reduceMotion = useReducedMotion();
   const [busy, setBusy] = useState(false),
@@ -174,6 +178,28 @@ export function KartuInspeksi({
           </b>
           <span />
         </div>
+        {h.ax !== null && h.ay !== null && (
+          <div className="map-focus-switch" aria-label="Fokus lokasi peta">
+            <div>
+              <small>LOKASI DI PETA</small>
+              <strong>
+                {focus === "A" ? "Titik A · Master" : "Titik B · Tinjauan"}
+              </strong>
+            </div>
+            <button
+              type="button"
+              onClick={() => onMapFocus(focus === "A" ? "B" : "A")}
+              aria-label={
+                focus === "A"
+                  ? "Kembali ke titik B tinjauan"
+                  : "Lihat titik A master"
+              }
+            >
+              <MapPin size={14} />
+              {focus === "A" ? "Kembali ke titik B" : "Lihat titik A"}
+            </button>
+          </div>
+        )}
         <div className="compare-point">
           <span className="point-letter review-letter">B</span>
           <div>

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 import { masuk } from "./masuk";
 
 async function bukaDetail(page: Page) {
@@ -72,6 +73,56 @@ test("detail inspeksi menutup sebagian kecil dengan backdrop blur", async ({
   await expect(page.locator(".inspection-card-detail")).toBeVisible();
   await page.locator(".inspection-backdrop").click({ position: { x: 5, y: 5 } });
   await expect(page.locator(".inspection-card-detail")).toHaveCount(0);
+});
+
+test("setiap titik perlu koreksi muncul di layer peta", async ({
+  page,
+  request,
+}) => {
+  await masuk(request);
+  await masuk(page);
+  const master = await (
+    await request.post("/api/master", {
+      data: {
+        batchId: randomUUID(),
+        nama: `Tracking Master ${Date.now()}`,
+        kategori: "TRAFO",
+        file: "tracking.csv",
+        titik: Array.from({ length: 6 }, (_, i) => ({
+          deskripsi: `TRK-${i + 1}`,
+          x: 107.6 + i * 0.01,
+          y: -6.91,
+        })),
+      },
+    })
+  ).json();
+  const sesi = await (
+    await request.post("/api/cocokkan", {
+      data: {
+        batchId: randomUUID(),
+        nama: `Tracking Sesi ${Date.now()}`,
+        masterIds: [master.id],
+        toleransi: 15,
+        titik: Array.from({ length: 6 }, (_, i) => ({
+          deskripsi: `TRK-${i + 1}`,
+          x: 107.601 + i * 0.01,
+          y: -6.91,
+        })),
+      },
+    })
+  ).json();
+  await page.goto(`/ruang-kerja?sesi=${sesi.id}`);
+  await expect(page.getByRole("grid")).toHaveAttribute("aria-rowcount", "7");
+  await page.getByRole("button", { name: /Perlu koreksi/ }).click();
+
+  const rows = page.locator(".data-row");
+  await expect(rows).toHaveCount(6);
+  for (const row of await rows.all()) {
+    await row.click();
+    await expect(page.locator(".inspection-card")).toContainText(
+      await row.getByRole("gridcell").nth(6).innerText(),
+    );
+  }
 });
 
 test("detail inspeksi tetap layak di layar kecil", async ({ page }) => {

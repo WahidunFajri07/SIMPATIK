@@ -47,6 +47,7 @@ export function KanvasPeta({
   refresh,
   drawerHeight,
   statusFilter,
+  focus = "B",
 }: {
   sesiId?: string;
   selected: Hasil | null;
@@ -54,6 +55,7 @@ export function KanvasPeta({
   refresh: number;
   drawerHeight: number;
   statusFilter?: string;
+  focus?: "A" | "B";
 }) {
   const reduceMotion = useReducedMotion();
   const container = useRef<HTMLDivElement>(null),
@@ -212,14 +214,28 @@ export function KanvasPeta({
     if (!o) return;
     const layers: Layer[] = [
       new ScatterplotLayer<Point>({
-        id: "titik-koordinat",
-        data: points,
+        id: "titik-master",
+        data: points.filter((p) => p.jenis === "master"),
+        getPosition: (p) => [p.x, p.y],
+        getFillColor: colors.MASTER,
+        getRadius: 5,
+        radiusUnits: "pixels",
+        radiusMinPixels: 3,
+        stroked: true,
+        getLineColor: [255, 255, 255, 230],
+        getLineWidth: 1,
+        lineWidthUnits: "pixels",
+        pickable: false,
+      }),
+      new ScatterplotLayer<Point>({
+        id: "titik-tinjauan",
+        data: points.filter((p) => p.jenis === "tinjauan"),
         getPosition: (p) => [p.x, p.y],
         getFillColor: (p) =>
           sudahDitinjau(p)
             ? TERKONFIRMASI
             : (colors[p.status] ?? colors.MASTER),
-        getRadius: (p) => (p.jenis === "master" ? 5 : 3),
+        getRadius: 3,
         radiusUnits: "pixels",
         radiusMinPixels: 3,
         stroked: true,
@@ -228,7 +244,7 @@ export function KanvasPeta({
         lineWidthUnits: "pixels",
         pickable: true,
         onClick: (info) => {
-          if (info.object?.jenis === "tinjauan") select.current(info.object.id);
+          if (info.object) select.current(info.object.id);
         },
       }),
     ];
@@ -325,8 +341,11 @@ export function KanvasPeta({
   useEffect(() => {
     if (!selected || !map.current || !ready) return;
     const m = map.current,
-      tx = selected.hasilX ?? selected.bx,
-      ty = selected.hasilY ?? selected.by,
+      hasMaster = selected.ax !== null && selected.ay !== null,
+      fx = hasMaster ? selected.ax! : null,
+      fy = hasMaster ? selected.ay! : null,
+      tx = focus === "A" && fx != null ? fx : selected.hasilX ?? selected.bx,
+      ty = focus === "A" && fy != null ? fy : selected.hasilY ?? selected.by,
       padding = {
         top: 130,
         bottom: Math.min(
@@ -336,27 +355,13 @@ export function KanvasPeta({
         left: 130,
         right: window.innerWidth > 1100 ? 390 : 40,
       };
-    if (
-      selected.ax !== null &&
-      selected.ay !== null &&
-      selected.jarak !== null &&
-      selected.jarak > 20
-    )
-      m.fitBounds(
-        [
-          [Math.min(selected.ax, tx), Math.min(selected.ay, ty)],
-          [Math.max(selected.ax, tx), Math.max(selected.ay, ty)],
-        ],
-        { padding, maxZoom: 18, duration: 1400 },
-      );
-    else
-      m.flyTo({
-        center: [tx, ty],
-        zoom: 17,
-        padding,
-        duration: 1400,
-      });
-  }, [selected?.id, ready]);
+    m.flyTo({
+      center: [tx, ty],
+      zoom: 17,
+      padding,
+      duration: 1400,
+    });
+  }, [selected?.id, focus, ready]);
   function toggleSatellite() {
     const m = map.current;
     if (!m) return;
