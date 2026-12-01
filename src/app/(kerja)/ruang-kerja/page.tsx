@@ -7,6 +7,7 @@ import {
   ArrowUpRight,
   FolderClock,
   Layers3,
+  MapPin,
   X,
 } from "lucide-react";
 import { Logo } from "@/components/logo";
@@ -32,7 +33,8 @@ export default function Page() {
     [sesi, setSesi] = useState<Sesi | null>(null),
     [hasil, setHasil] = useState<Hasil[]>([]),
     [selected, setSelected] = useState<Hasil | null>(null),
-    [focus, setFocus] = useState<"A" | "B">("B"),
+    [focus, setFocus] = useState<{ side: "A" | "B" }>({ side: "B" }),
+    [clean, setClean] = useState(false),
     [height, setHeight] = useState(45),
     [upload, setUpload] = useState(false),
     [menu, setMenu] = useState(false),
@@ -46,6 +48,7 @@ export default function Page() {
   const loadSession = useCallback(async (id: string, signal?: AbortSignal) => {
     setLoading(true);
     setSelected(null);
+    setClean(false);
     setError("");
     setHasil([]);
     try {
@@ -137,15 +140,16 @@ export default function Page() {
     setRefresh((n) => n + 1);
   }
   return (
-    <main className="workspace">
+    <main className={`workspace ${clean ? "workspace-clean" : ""}`}>
       <KanvasPeta
         sesiId={sesi?.id}
         selected={selected}
+        clean={clean}
         onSelect={(id) => {
           const h = hasil.find((h) => h.id === id);
           if (h) {
             setSelected(h);
-            setFocus("B");
+            setFocus({ side: "B" });
           }
         }}
         focus={focus}
@@ -220,11 +224,40 @@ export default function Page() {
           <Plus size={15} /> Sesi baru
         </Button>
       </div>
-      {selected && height < 70 && (
+      {clean && selected && (
+        <nav className="clean-map-bar" aria-label="Mode peta bersih">
+          <span className="clean-map-title">MODE PETA BERSIH</span>
+          {selected.ax !== null && selected.ay !== null && (
+            <button
+              type="button"
+              aria-pressed={focus.side === "A"}
+              onClick={() => setFocus({ side: "A" })}
+            >
+              <MapPin size={13} /> Titik A · Master
+            </button>
+          )}
+          <button
+            type="button"
+            aria-pressed={focus.side === "B"}
+            onClick={() => setFocus({ side: "B" })}
+          >
+            <MapPin size={13} /> Titik B · Tinjauan
+          </button>
+          <button
+            type="button"
+            className="clean-map-exit"
+            onClick={() => setClean(false)}
+          >
+            Keluar mode peta
+          </button>
+        </nav>
+      )}
+      {!clean && selected && height < 70 && (
         <KartuInspeksi
           hasil={selected}
-          focus={focus}
-          onMapFocus={setFocus}
+          focus={focus.side}
+          onMapFocus={(side) => setFocus({ side })}
+          onBersih={() => setClean(true)}
           onClose={() => setSelected(null)}
           onUpdate={update}
         />
@@ -234,7 +267,7 @@ export default function Page() {
         sesi={sesi}
         selectedId={selected?.id}
         onSelect={(h) => {
-          setFocus("B");
+          setFocus({ side: "B" });
           setSelected(h);
           if (height > 70) setHeight(45);
         }}

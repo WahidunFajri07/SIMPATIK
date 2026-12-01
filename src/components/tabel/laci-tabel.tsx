@@ -29,8 +29,8 @@ import {
   type Sesi,
 } from "@/lib/tipe";
 import { api, jumlah, meter } from "@/lib/klien";
-import { useKlikDiLuar } from "@/lib/use-klik-luar";
 import { Button } from "../ui/button";
+import { Modal } from "../ui/dialog";
 function InlineNote({ hasil }: { hasil: Hasil }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(hasil.catatanManual ?? "");
@@ -174,9 +174,6 @@ export function LaciTabel({
     [exportStatus, setExportStatus] = useState("SEMUA"),
     [autoFill, setAutoFill] = useState(false),
     [pending, setPending] = useState(false);
-  const exportWrap = useKlikDiLuar<HTMLDivElement>(exportOpen, () =>
-    setExportOpen(false),
-  );
   // Sinkronkan filter tabel ke layer peta agar keduanya menampilkan hal sama.
   useEffect(() => {
     onFilter?.(filter);
@@ -267,7 +264,7 @@ export function LaciTabel({
   ];
   return (
     <section
-      className={`table-drawer ${height < 20 ? "compact" : ""}`}
+      className={`table-drawer ${height < 20 ? "compact" : ""} ${layarPenuh ? "table-drawer-full" : ""}`}
       style={{ height: `${height}dvh` }}
       aria-label="Hasil pencocokan"
     >
@@ -313,6 +310,18 @@ export function LaciTabel({
             </button>
           ))}
         </div>
+        {height < 20 && (
+          <Button
+            variant="secondary"
+            disabled={!sesi || loading}
+            onClick={() => {
+              setExportStatus(filter);
+              setExportOpen(true);
+            }}
+          >
+            <ArrowDownToLine size={14} /> Ekspor hasil
+          </Button>
+        )}
         <div className="drawer-size-controls">
           <button
             aria-label={ringkas ? "Ringkas tabel" : "Buka tabel"}
@@ -379,71 +388,78 @@ export function LaciTabel({
           />{" "}
           Belum ditinjau
         </label>
-        <div className="export-wrap" ref={exportWrap}>
+        <div className="export-wrap">
           <Button
             variant="secondary"
             disabled={!sesi || loading}
             onClick={() => {
               if (!exportOpen) setExportStatus(filter);
-              setExportOpen(!exportOpen);
+              setExportOpen(true);
             }}
           >
             <ArrowDownToLine size={14} /> Ekspor hasil <ChevronDown size={12} />
           </Button>
-          {exportOpen && sesi && (
-            <div className="export-menu">
-              <label className="export-auto-fill">
-                <input
-                  type="checkbox"
-                  checked={autoFill}
-                  onChange={(e) => setAutoFill(e.target.checked)}
-                />
-                Isi Keterangan kosong dengan Status Sistem
-              </label>
-              <label className="export-field">
-                Format
-                <select
-                  aria-label="Format ekspor"
-                  value={exportFormat}
-                  onChange={(e) => setExportFormat(e.target.value)}
+          {sesi && (
+            <Modal
+              open={exportOpen}
+              onClose={() => setExportOpen(false)}
+              title="Ekspor hasil"
+              description="Pilih format dan status data yang ingin diunduh."
+            >
+              <div className="export-modal-form">
+                <label className="export-auto-fill">
+                  <input
+                    type="checkbox"
+                    checked={autoFill}
+                    onChange={(e) => setAutoFill(e.target.checked)}
+                  />
+                  Isi Keterangan kosong dengan Status Sistem
+                </label>
+                <label className="export-field">
+                  Format
+                  <select
+                    aria-label="Format ekspor"
+                    value={exportFormat}
+                    onChange={(e) => setExportFormat(e.target.value)}
+                  >
+                    <option value="xlsx">Excel (.xlsx) · 3 sheet</option>
+                    <option value="csv">CSV (.csv)</option>
+                    <option value="kml">Google Earth (.kml)</option>
+                    <option value="geojson">QGIS / GeoJSON (.geojson)</option>
+                  </select>
+                </label>
+                <label className="export-field">
+                  Status
+                  <select
+                    aria-label="Status ekspor"
+                    value={exportStatus}
+                    onChange={(e) => setExportStatus(e.target.value)}
+                  >
+                    <option value="SEMUA">Semua status</option>
+                    {Object.entries(LABEL_STATUS).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <a
+                  className="export-download"
+                  href={`/api/konfirmasi?${new URLSearchParams({
+                    sesiId: sesi.id,
+                    format: exportFormat,
+                    ...(exportStatus !== "SEMUA" ? { status: exportStatus } : {}),
+                    ...(autoFill ? { isiKeteranganOtomatis: "true" } : {}),
+                  })}`}
+                  onClick={() => setExportOpen(false)}
                 >
-                  <option value="xlsx">Excel (.xlsx) · 3 sheet</option>
-                  <option value="csv">CSV (.csv)</option>
-                  <option value="kml">Google Earth (.kml)</option>
-                  <option value="geojson">QGIS / GeoJSON (.geojson)</option>
-                </select>
-              </label>
-              <label className="export-field">
-                Status
-                <select
-                  aria-label="Status ekspor"
-                  value={exportStatus}
-                  onChange={(e) => setExportStatus(e.target.value)}
-                >
-                  <option value="SEMUA">Semua status</option>
-                  {Object.entries(LABEL_STATUS).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <a
-                className="export-download"
-                href={`/api/konfirmasi?${new URLSearchParams({
-                  sesiId: sesi.id,
-                  format: exportFormat,
-                  ...(exportStatus !== "SEMUA" ? { status: exportStatus } : {}),
-                  ...(autoFill ? { isiKeteranganOtomatis: "true" } : {}),
-                })}`}
-                onClick={() => setExportOpen(false)}
-              >
-                Unduh {exportFormat === "xlsx" ? "Excel" : exportFormat.toUpperCase()} —{" "}
-                {exportStatus === "SEMUA"
-                  ? "Semua status"
-                  : LABEL_STATUS[exportStatus as Hasil["status"]]}
-              </a>
-            </div>
+                  Unduh {exportFormat === "xlsx" ? "Excel" : exportFormat.toUpperCase()} —{" "}
+                  {exportStatus === "SEMUA"
+                    ? "Semua status"
+                    : LABEL_STATUS[exportStatus as Hasil["status"]]}
+                </a>
+              </div>
+            </Modal>
           )}
         </div>
       </div>

@@ -47,7 +47,8 @@ export function KanvasPeta({
   refresh,
   drawerHeight,
   statusFilter,
-  focus = "B",
+  focus,
+  clean = false,
 }: {
   sesiId?: string;
   selected: Hasil | null;
@@ -55,7 +56,8 @@ export function KanvasPeta({
   refresh: number;
   drawerHeight: number;
   statusFilter?: string;
-  focus?: "A" | "B";
+  focus: { side: "A" | "B" };
+  clean?: boolean;
 }) {
   const reduceMotion = useReducedMotion();
   const container = useRef<HTMLDivElement>(null),
@@ -144,6 +146,7 @@ export function KanvasPeta({
     m.on("moveend", () => {
       const p = m.getCenter();
       setPosition({ x: p.lng, y: p.lat });
+      setCursor(null);
     });
     m.on("mousemove", (e) => setCursor({ x: e.lngLat.lng, y: e.lngLat.lat }));
     m.on("mouseleave", () => {
@@ -344,24 +347,26 @@ export function KanvasPeta({
       hasMaster = selected.ax !== null && selected.ay !== null,
       fx = hasMaster ? selected.ax! : null,
       fy = hasMaster ? selected.ay! : null,
-      tx = focus === "A" && fx != null ? fx : selected.hasilX ?? selected.bx,
-      ty = focus === "A" && fy != null ? fy : selected.hasilY ?? selected.by,
-      padding = {
-        top: 130,
-        bottom: Math.min(
-          (window.innerHeight * drawerHeight) / 100 + 45,
-          window.innerHeight * 0.55,
-        ),
-        left: 130,
-        right: window.innerWidth > 1100 ? 390 : 40,
-      };
+      tx = focus.side === "A" && fx != null ? fx : selected.hasilX ?? selected.bx,
+      ty = focus.side === "A" && fy != null ? fy : selected.hasilY ?? selected.by,
+      padding = clean
+        ? { top: 105, bottom: 105, left: 105, right: 105 }
+        : {
+            top: 130,
+            bottom: Math.min(
+              (window.innerHeight * drawerHeight) / 100 + 45,
+              window.innerHeight * 0.55,
+            ),
+            left: 130,
+            right: window.innerWidth > 1100 ? 390 : 40,
+          };
     m.flyTo({
       center: [tx, ty],
       zoom: 17,
       padding,
       duration: 1400,
     });
-  }, [selected?.id, focus, ready]);
+  }, [selected?.id, focus, ready, clean]);
   function toggleSatellite() {
     const m = map.current;
     if (!m) return;
@@ -386,7 +391,7 @@ export function KanvasPeta({
       <div className="map-gradient" />
       <div
         className={`map-readouts ${satellite ? "map-satellite" : ""}`}
-        style={{ bottom: `calc(${drawerHeight}dvh + 42px)` }}
+        style={{ bottom: clean ? "18px" : `calc(${drawerHeight}dvh + 42px)` }}
       >
         <div
           className={`map-location map-cursor-hud ${satellite ? "map-satellite" : ""}`}

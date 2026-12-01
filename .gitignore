@@ -12,5 +12,5 @@ playwright-report/
 tsconfig.tsbuildinfo
 *.log
 .superpowers
-.remember
-.claude
+.remember/
+.claude/

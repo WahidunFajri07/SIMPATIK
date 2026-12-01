@@ -20,16 +20,28 @@ test("ruang kerja menata menu ekspor dan urutan kolom", async ({ page }) => {
   await expect(page.getByRole("columnheader", { name: "Keterangan status" })).toHaveCount(0);
 
   await page.getByRole("button", { name: /Ekspor hasil/ }).click();
-  const menu = page.locator(".export-menu");
-  await expect(menu.getByLabel("Format ekspor")).toBeVisible();
-  await expect(menu.getByLabel("Status ekspor")).toBeVisible();
-  await expect(menu.getByRole("link")).toHaveCount(1);
-  await expect(menu).toHaveCSS("overflow-y", "auto");
-  await expect(menu.getByLabel("Format ekspor")).toHaveValue("xlsx");
-  await menu.getByLabel("Format ekspor").click();
-  await expect(menu).toBeVisible();
-  await page.locator(".table-toolbar").click({ position: { x: 5, y: 5 } });
-  await expect(menu).toHaveCount(0);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Format ekspor")).toBeVisible();
+  await expect(dialog.getByLabel("Status ekspor")).toBeVisible();
+  await expect(dialog.getByRole("link")).toHaveCount(1);
+  await expect(dialog.getByLabel("Format ekspor")).toHaveValue("xlsx");
+  await dialog.getByLabel("Format ekspor").click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Tutup dialog" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Ringkas tabel" }).click();
+  await page.getByRole("button", { name: /Ekspor hasil/ }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Tutup dialog" }).click();
+  await page.getByRole("button", { name: "Buka tabel" }).click();
+  await page.getByRole("button", { name: "Perbesar tabel" }).click();
+  await expect(page.getByRole("region", { name: "Hasil pencocokan" })).toHaveClass(/table-drawer-full/);
+  await page.getByRole("button", { name: /Ekspor hasil/ }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Tutup dialog" }).click();
+  await page.getByRole("button", { name: "Kembalikan ukuran tabel" }).click();
 
   const sessionButton = page.getByRole("button", { name: /SESI AKTIF/ });
   await sessionButton.click();
@@ -38,6 +50,30 @@ test("ruang kerja menata menu ekspor dan urutan kolom", async ({ page }) => {
     position: { x: 10, y: 10 },
   });
   await expect(page.locator(".session-menu")).toHaveCount(0);
+});
+
+test("laci full berada di atas HUD dan kontrol peta", async ({ page }) => {
+  await masuk(page);
+  await page.goto("/ruang-kerja?baru=1");
+  await expect(page.locator(".intro")).toHaveCount(0);
+  await page
+    .getByLabel("Pilih file data")
+    .setInputFiles("public/contoh/Data_Tinjauan_Campuran.csv");
+  await page
+    .getByRole("button", { name: "Mulai pencocokan", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  const drawer = page.getByRole("region", { name: "Hasil pencocokan" });
+  await page.getByRole("button", { name: "Perbesar tabel" }).click();
+  await expect(drawer).toHaveClass(/table-drawer-full/);
+  await expect(page.locator(".map-readouts")).toHaveCSS("opacity", "0");
+  await expect(page.locator(".map-controls")).toHaveCSS("opacity", "0");
+  const [drawerLayer, controlsLayer] = await Promise.all([
+    drawer.evaluate((element) => Number(getComputedStyle(element).zIndex)),
+    page.locator(".map-controls").evaluate((element) => Number(getComputedStyle(element).zIndex)),
+  ]);
+  expect(drawerLayer).toBeGreaterThan(controlsLayer);
 });
 
 test("kontrol peta berada di bawah kartu inspeksi", async ({ page }) => {

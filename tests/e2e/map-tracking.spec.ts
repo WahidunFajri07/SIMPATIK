@@ -102,6 +102,71 @@ test("kartu inspeksi memindahkan fokus antara titik A dan B lintas pulau", async
   await expect(kembaliB).toHaveCount(0);
 });
 
+test("mode peta bersih menyembunyikan chrome dan tetap bisa pindah A/B", async ({
+  page,
+  request,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const hud = await bukaSesiTracking(page, request);
+  const card = page.getByRole("complementary", { name: "Inspeksi titik" });
+  await page
+    .locator(".data-row")
+    .filter({ has: page.getByText("M-2", { exact: true }) })
+    .click();
+  await expect(hud).toHaveText("-8.6500° /115.2100°");
+
+  await card.getByRole("button", { name: /Peta bersih/ }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator(".table-drawer")).toBeHidden();
+
+  const bar = page.getByRole("navigation", { name: "Mode peta bersih" });
+  await expect(bar).toBeVisible();
+  const map = page.getByRole("region", { name: "Peta koordinat interaktif" });
+  const bounds = await map.boundingBox();
+  const awalGeser = await hud.innerText();
+  await page.mouse.move(bounds!.x + bounds!.width * 0.55, bounds!.y + bounds!.height * 0.55);
+  await page.mouse.down();
+  await page.mouse.move(bounds!.x + bounds!.width * 0.65, bounds!.y + bounds!.height * 0.65);
+  await page.mouse.up();
+  await page.mouse.move(0, 0);
+  await expect(hud).not.toHaveText(awalGeser);
+
+  await bar.getByRole("button", { name: /Titik A/ }).click();
+  await expect(hud).toHaveText("-6.9100° /107.6100°");
+  await bar.getByRole("button", { name: /Titik B/ }).click();
+  await expect(hud).toHaveText("-8.6500° /115.2100°");
+  const centered = await hud.innerText();
+  await map.click({ position: { x: 24, y: 110 } });
+  await page.keyboard.press("Escape");
+  await expect(bar).toBeVisible();
+  await bar.getByRole("button", { name: /Titik B/ }).click();
+  await expect(hud).toHaveText(centered);
+
+  await bar.getByRole("button", { name: "Keluar mode peta" }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(card).toBeVisible();
+  await expect(page.locator(".table-drawer")).toBeVisible();
+});
+
+test("mode peta bersih tanpa master hanya menampilkan titik B", async ({
+  page,
+  request,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const hud = await bukaSesiTracking(page, request);
+  await page
+    .locator(".data-row")
+    .filter({ has: page.getByText("S-4", { exact: true }) })
+    .click();
+  await page.getByRole("button", { name: /Peta bersih/ }).click();
+
+  const bar = page.getByRole("navigation", { name: "Mode peta bersih" });
+  await expect(bar).toBeVisible();
+  await expect(bar.getByRole("button", { name: /Titik B/ })).toBeVisible();
+  await expect(bar.getByRole("button", { name: /Titik A/ })).toHaveCount(0);
+  await expect(hud).toHaveText("-7.8000° /110.3700°");
+});
+
 test("setiap baris kandidat terdekat memicu auto-track peta", async ({
   page,
   request,

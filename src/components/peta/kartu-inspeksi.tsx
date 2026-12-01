@@ -24,12 +24,14 @@ export function KartuInspeksi({
   onUpdate,
   focus,
   onMapFocus,
+  onBersih,
 }: {
   hasil: Hasil;
   onClose: () => void;
   onUpdate: (h: Hasil) => void;
   focus: "A" | "B";
   onMapFocus: (focus: "A" | "B") => void;
+  onBersih: () => void;
 }) {
   const reduceMotion = useReducedMotion();
   const [busy, setBusy] = useState(false),
@@ -131,6 +133,14 @@ export function KartuInspeksi({
             >
               {detail ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
               <span>{detail ? "Kembalikan kartu" : "Lihat detail"}</span>
+            </button>
+            <button
+              className="inspection-clean-toggle"
+              onClick={onBersih}
+              aria-label="Peta bersih"
+            >
+              <MapPin size={14} />
+              <span>Peta bersih</span>
             </button>
             <button
               className="icon-btn"

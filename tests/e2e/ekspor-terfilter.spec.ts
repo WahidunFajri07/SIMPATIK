@@ -99,11 +99,11 @@ test("menu export ruang kerja membawa status filter aktif", async ({
   const filter = page.locator('select[aria-label="Filter status"]');
   await filter.selectOption("AKURAT");
   await page.getByRole("button", { name: /Ekspor hasil/ }).click();
-  const menu = page.locator(".export-menu");
-  await menu.getByLabel("Status ekspor").selectOption("AKURAT");
-  const filteredLink = menu.getByRole("link", { name: /Unduh/ });
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Status ekspor").selectOption("AKURAT");
+  const filteredLink = dialog.getByRole("link", { name: /Unduh/ });
   await expect(filteredLink).toBeVisible();
   expect(await filteredLink.getAttribute("href")).toContain("status=AKURAT");
-  await menu.getByLabel("Status ekspor").selectOption("SEMUA");
+  await dialog.getByLabel("Status ekspor").selectOption("SEMUA");
   expect(await filteredLink.getAttribute("href")).not.toContain("status=");
 });
