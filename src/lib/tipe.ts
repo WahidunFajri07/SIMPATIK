@@ -3,6 +3,7 @@ export const STATUS = [
   "PERLU_KOREKSI_JARAK",
   "KANDIDAT_LOKASI_TERDEKAT",
   "TIDAK_DITEMUKAN",
+  "HANYA_DI_MASTER",
 ] as const;
 export type Status = (typeof STATUS)[number];
 export const KEPUTUSAN = [
@@ -42,9 +43,9 @@ export type Hasil = {
   ay: number | null;
   status: Status;
   jarak: number | null;
-  deskripsiB: string;
-  bx: number;
-  by: number;
+  deskripsiB: string | null;
+  bx: number | null;
+  by: number | null;
   keputusan: Keputusan;
   hasilX: number | null;
   hasilY: number | null;
@@ -60,6 +61,10 @@ export type Sesi = {
   akurat: number;
   tinjau: number;
   dikonfirmasi: number;
+  totalMasterAcuan?: number;
+  totalPembanding?: number;
+  sertakanSisaMaster?: boolean;
+  auditSelesai?: boolean;
   dibuat: string;
 };
 export type Gudang = {
@@ -74,6 +79,7 @@ export const LABEL_STATUS: Record<Status, string> = {
   PERLU_KOREKSI_JARAK: "Perlu koreksi",
   KANDIDAT_LOKASI_TERDEKAT: "Kandidat terdekat",
   TIDAK_DITEMUKAN: "Tidak ditemukan",
+  HANYA_DI_MASTER: "Tidak ada di Pembanding B",
 };
 export const LABEL_KEPUTUSAN: Record<Keputusan, string> = {
   BELUM_DITINJAU: "Belum ditinjau",

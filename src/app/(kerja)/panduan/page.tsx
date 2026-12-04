@@ -1,7 +1,7 @@
 import { KepalaHalaman } from "@/components/kepala-halaman";
 import { LatarInteraktif } from "@/components/animasi/latar-interaktif";
 import { pakaiPostgis } from "@/lib/db";
-import { ArrowDownToLine, ArrowUpRight } from "lucide-react";
+import { ArrowDownToLine, ArrowUpRight, RotateCcw } from "lucide-react";
 export default function Page() {
   return (
     <main className="collection-page">
@@ -26,7 +26,7 @@ export default function Page() {
             {
               n: "02",
               title: "Bawa data lapangan",
-              text: "Pilih Sesi Baru. Unggah data tinjauan, centang sumber master, dan tentukan toleransi (default 15 meter). Kolom deskripsi B boleh dikosongkan.",
+              text: "Pilih Sesi baru. Unggah Pembanding B, pilih Master Acuan lewat Tambahkan Master Acuan, lalu tentukan toleransi (awal 15 meter). Kolom deskripsi B boleh dikosongkan.",
             },
             {
               n: "03",
@@ -75,6 +75,9 @@ export default function Page() {
             download
           >
             <ArrowDownToLine size={15} /> Contoh tanpa deskripsi
+          </a>
+          <a href="/ruang-kerja?tutorial=1" className="btn btn-secondary" aria-label="Mulai ulang tutorial">
+            <RotateCcw size={15} /> Mulai ulang tutorial
           </a>
           <a href="/ruang-kerja" className="btn btn-primary">
             Buka ruang kerja <ArrowUpRight size={15} />

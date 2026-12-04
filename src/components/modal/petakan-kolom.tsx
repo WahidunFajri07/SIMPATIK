@@ -9,6 +9,7 @@ import {
   Download,
 } from "lucide-react";
 import { Modal } from "../ui/dialog";
+import { PemilihMaster } from "./pemilih-master";
 import { Button } from "../ui/button";
 import { petakanBaris } from "@/lib/bersihkan-data";
 import { kirim, jumlah } from "@/lib/klien";
@@ -25,12 +26,20 @@ export function PetakanKolom({
   onClose,
   mode,
   masters = [],
+  masterTerpilih = [],
+  sesiAwal,
+  latihan,
+  panduan,
   onDone,
 }: {
   open: boolean;
   onClose: () => void;
   mode: "master" | "tinjauan";
   masters?: Master[];
+  masterTerpilih?: string[];
+  sesiAwal?: Sesi;
+  latihan?: { contoh: Sesi; onStep: (target: string) => void };
+  panduan?: React.ReactNode;
   onDone: (result: Master | Sesi, catatan?: string) => void;
 }) {
   const worker = useRef<Worker | null>(null),
@@ -49,6 +58,7 @@ export function PetakanKolom({
     [masterIds, setMasterIds] = useState<string[]>([]),
     [toleransi, setToleransi] = useState("15");
   const [mapping, setMapping] = useState({ deskripsi: "", x: "", y: "" }),
+    [pilihanAudit, setPilihanAudit] = useState<boolean | null>(null),
     [busy, setBusy] = useState(false),
     [parsing, setParsing] = useState(false),
     [progress, setProgress] = useState(0),
@@ -70,12 +80,19 @@ export function PetakanKolom({
       return null;
     return petakanBaris(buku.rows, mapping, mode === "master", buku.nomorBaris);
   }, [buku, mapping, mode]);
+  const masterDipilih = masters.filter((m) => masterIds.includes(m.id));
+  const totalMasterAcuan = masterDipilih.reduce((n, m) => n + m.total, 0);
+  const terkunci = busy || !!lanjut.current;
+  const totalBarisB = hasilPemetaan?.titik.length ?? 0;
+  const auditDisarankan = masterIds.length > 0 && totalBarisB > 0 && totalMasterAcuan <= Math.max(totalBarisB * 2, totalBarisB + 2000);
+  const sertakanSisaMaster = pilihanAudit ?? auditDisarankan;
   useEffect(() => {
     if (!open) return;
     lanjut.current = null;
     setBuku(null);
     setFile("");
-    setNama("");
+    setNama(sesiAwal?.nama ?? "");
+    setToleransi(String(sesiAwal?.toleransi ?? 15));
     setError("");
     setNotice("");
     setProgress(0);
@@ -83,7 +100,9 @@ export function PetakanKolom({
     setParsing(false);
     setKoreksi({});
     setDiperbaiki([]);
-    setMasterIds(masters.map((m) => m.id));
+    setMasterIds([...new Set(sesiAwal?.masterIds ?? masterTerpilih)].filter((id) => masters.some((m) => m.id === id)).slice(0, 50));
+    setPilihanAudit(sesiAwal ? Boolean(sesiAwal.sertakanSisaMaster) : null);
+    if (latihan) return;
     const w = new Worker("/pekerja-excel.js");
     worker.current = w;
     w.onmessage = ({ data }) => {
@@ -136,7 +155,7 @@ export function PetakanKolom({
     }
     setBuku(null);
     setFile(f.name);
-    setNama(f.name.replace(/\.[^.]+$/, "").replace(/_/g, " "));
+    if (!sesiAwal) setNama(f.name.replace(/\.[^.]+$/, "").replace(/_/g, " "));
     setParsing(true);
     worker.current?.postMessage({ file: f });
   }
@@ -189,11 +208,14 @@ export function PetakanKolom({
       setError("Master memerlukan kolom deskripsi.");
       return;
     }
+    if (mode === "tinjauan" && !masterIds.length) {
+      setError("Pilih minimal satu master acuan.");
+      return;
+    }
     const t = Number(toleransi);
     if (
       mode === "tinjauan" &&
-      (!masterIds.length ||
-        !toleransi.trim() ||
+      (!toleransi.trim() ||
         !Number.isFinite(t) ||
         t < 0 ||
         t > 10000)
@@ -218,6 +240,10 @@ export function PetakanKolom({
       setError("Tidak ada data untuk diproses.");
       return;
     }
+    if (latihan) {
+      onDone({ ...latihan.contoh, nama: nama.trim(), masterIds, toleransi: t, sertakanSisaMaster });
+      return;
+    }
     const catatan = [
       diperbaiki.length
         ? `${jumlah(diperbaiki.length)} baris dikoreksi sebelum diproses.`
@@ -238,6 +264,7 @@ export function PetakanKolom({
       masterIds,
       toleransi,
       mapping,
+      sertakanSisaMaster,
     });
     if (lanjut.current && lanjut.current.fingerprint !== fingerprint) {
       setBusy(false);
@@ -268,6 +295,8 @@ export function PetakanKolom({
                 toleransi: t,
                 titik,
                 batchId,
+                sertakanSisaMaster,
+                final: i + titik.length >= mapped.titik.length,
               };
         // A retry reuses its idempotency key, so a lost response cannot duplicate rows.
         try {
@@ -313,12 +342,18 @@ export function PetakanKolom({
         if (!busy && !parsing) onClose();
       }}
       title={
-        mode === "master" ? "Tambahkan sumber master" : "Mulai pencocokan baru"
+        mode === "master"
+          ? "Tambahkan sumber master"
+          : sesiAwal
+            ? "Proses ulang sesi"
+            : "Mulai pencocokan baru"
       }
       description={
         mode === "master"
           ? "Unggah sumber acuan, lalu tentukan kolom koordinatnya."
-          : "Cocokkan data lapangan dengan satu atau beberapa sumber master."
+          : sesiAwal
+            ? "Unggah ulang data pembanding untuk membuat versi baru tanpa mengubah sesi lama."
+            : "Cocokkan data lapangan dengan satu atau beberapa sumber master."
       }
       footer={
         <div className="modal-actions">
@@ -330,6 +365,7 @@ export function PetakanKolom({
             Batal
           </Button>
           <Button
+            data-tutorial="cocokkan"
             disabled={!buku || busy || parsing}
             onClick={() => void simpan()}
           >
@@ -338,12 +374,13 @@ export function PetakanKolom({
             ) : progress === 100 ? (
               <Check size={15} />
             ) : null}
-            {mode === "master" ? "Simpan master" : "Mulai pencocokan"}
+            {mode === "master" ? "Simpan master" : sesiAwal ? "Proses ulang sesi" : "Mulai pencocokan"}
             <ArrowRight size={15} />
           </Button>
         </div>
       }
     >
+      {panduan}
       <div className="import-steps">
         <span className="done">
           01 <b>Unggah file</b>
@@ -357,6 +394,13 @@ export function PetakanKolom({
           03 <b>{mode === "master" ? "Simpan" : "Cocokkan"}</b>
         </span>
       </div>
+      {latihan ? <Button variant="secondary" data-tutorial="contoh" disabled={!!buku} onClick={() => {
+        const headers = ["Deskripsi", "Longitude", "Latitude"];
+        setBuku({ sheets: ["Latihan"], sheet: "Latihan", headers, rows: [{ Deskripsi: "LATIHAN-01", Longitude: 107.6051, Latitude: -6.91 }], nomorBaris: [2] });
+        setMapping({ deskripsi: headers[0], x: headers[1], y: headers[2] });
+        setNama(latihan.contoh.nama);
+        latihan.onStep("contoh");
+      }}>Muat contoh latihan</Button> : <>
       <input
         ref={inputRef}
         type="file"
@@ -408,6 +452,7 @@ export function PetakanKolom({
           {mode === "master" ? "multi-sheet" : "tinjauan"}
         </a>
       )}
+      </>}
       {buku && (
         <div className="mapping-form">
           <div className="form-grid">
@@ -455,35 +500,10 @@ export function PetakanKolom({
             </label>
           ) : (
             <>
-              <div className="master-checkboxes">
-                <span className="field-label">Sumber master acuan</span>
-                {masters.length ? (
-                  masters.map((m) => (
-                    <label key={m.id}>
-                      <input
-                        type="checkbox"
-                        checked={masterIds.includes(m.id)}
-                        disabled={busy}
-                        onChange={(e) =>
-                          setMasterIds(
-                            e.target.checked
-                              ? [...masterIds, m.id]
-                              : masterIds.filter((id) => id !== m.id),
-                          )
-                        }
-                      />
-                      <span>
-                        {m.nama}
-                        <small>{jumlah(m.total)} titik</small>
-                      </span>
-                    </label>
-                  ))
-                ) : (
-                  <div className="error">
-                    Belum ada master. Tambahkan di Gudang Master.
-                  </div>
-                )}
-              </div>
+              <PemilihMaster masters={masters} ids={masterIds} setIds={setMasterIds} terkunci={terkunci}
+                onBuka={latihan ? () => latihan.onStep("opsi-master") : undefined}
+                onTambah={latihan ? () => latihan.onStep("pemetaan") : undefined}
+              />
               <label>
                 Toleransi jarak (meter)
                 <input
@@ -496,12 +516,31 @@ export function PetakanKolom({
                   onChange={(e) => setToleransi(e.target.value)}
                 />
               </label>
+              <div className="master-checkboxes">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={sertakanSisaMaster}
+                    disabled={busy || !!lanjut.current}
+                    aria-describedby="audit-hint"
+                    onChange={(e) => setPilihanAudit(e.target.checked)}
+                  />
+                  <span>Sertakan titik Master yang tidak ada di data pembanding (Audit 2-Arah)</span>
+                </label>
+                <p className="mapping-hint" id="audit-hint">
+                  Master Acuan: {jumlah(totalMasterAcuan)} · Pembanding B: {jumlah(totalBarisB)}. {totalBarisB === 0
+                    ? "Petakan kolom untuk melihat saran audit."
+                    : auditDisarankan
+                      ? "Audit disarankan karena selisih jumlah masih dalam batas rekomendasi."
+                      : "Audit tidak disarankan karena Master jauh lebih besar dari pembanding."}
+                </p>
+              </div>
             </>
           )}
           <div className="mapping-label">
             PEMETAAN KOLOM <span>Koordinat menggunakan WGS84 / EPSG:4326</span>
           </div>
-          <div className="form-grid three">
+          <div className="form-grid three" data-tutorial="pemetaan">
             {[
               { key: "deskripsi", label: "Deskripsi / kode unik" },
               { key: "x", label: "X · Longitude" },

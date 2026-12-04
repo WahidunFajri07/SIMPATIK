@@ -1,5 +1,18 @@
 import { bersihkanKode } from "./bersihkan-data";
 import type { Hasil, Master, Titik, TitikMaster } from "./tipe";
+
+export const BATAS_SISA_MASTER = 25_000;
+export const PESAN_BATAS_AUDIT = "Audit 2-Arah dibatasi 25.000 titik yang tidak ada di Pembanding B. Kurangi sumber Master atau mulai sesi tanpa audit.";
+/** Hanya pasangan dengan jarak tersimpan yang berubah saat toleransi digeser. */
+export function statusSetelahToleransi(
+  status: Hasil["status"],
+  jarak: number | null,
+  toleransi: number,
+): Hasil["status"] {
+  if (jarak === null) return status;
+  if (status !== "AKURAT" && status !== "PERLU_KOREKSI_JARAK") return status;
+  return jarak <= toleransi ? "AKURAT" : "PERLU_KOREKSI_JARAK";
+}
 export function haversine(
   ax: number,
   ay: number,
@@ -98,4 +111,42 @@ export function buatPencocok(
       catatanManual: null,
     };
   };
+}
+
+export function buatSisaMaster(
+  points: TitikMaster[],
+  masters: Master[],
+  hasilB: Hasil[],
+  sesiId: string,
+  next = 0,
+): Hasil[] {
+  const referenced = new Set(
+    hasilB.filter((h) => h.sesiId === sesiId && h.status !== "HANYA_DI_MASTER").map((h) => h.masterId),
+  );
+  const sisa = [];
+  for (const p of points) {
+    if (referenced.has(p.id)) continue;
+    if (sisa.length === BATAS_SISA_MASTER) throw new RangeError(PESAN_BATAS_AUDIT);
+    sisa.push(p);
+  }
+  const names = new Map(masters.map((m) => [m.id, m.nama]));
+  return sisa.map((p) => ({
+    id: String(++next),
+    sesiId,
+    masterId: p.id,
+    deskripsiA: p.deskripsi,
+    sumber: names.get(p.masterId) ?? null,
+    ax: p.x,
+    ay: p.y,
+    status: "HANYA_DI_MASTER",
+    jarak: null,
+    deskripsiB: null,
+    bx: null,
+    by: null,
+    keputusan: "BELUM_DITINJAU",
+    hasilX: null,
+    hasilY: null,
+    hasilDeskripsi: null,
+    catatanManual: null,
+  }));
 }

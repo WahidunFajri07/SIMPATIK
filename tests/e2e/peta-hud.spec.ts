@@ -95,9 +95,9 @@ test("kanvas peta memiliki HUD cursor dan legenda ringkas", async ({
   await page.mouse.move(0, 0);
   await expect(hud).toContainText("WGS84");
 
-  const legend = page.getByRole("button", { name: /Keterangan peta ·/ });
+  const legend = page.getByRole("button", { name: /^Info Peta · \d+ titik$/ });
   await expect(legend).toBeVisible();
-  await expect(page.getByText(/Legenda ·/)).toHaveCount(0);
+  await expect(legend.locator("i")).toHaveCount(3);
   await expect(page.locator(".map-legend-details")).toHaveCount(0);
   await legend.click();
   await expect(page.locator(".map-legend-details")).toContainText("Master A");

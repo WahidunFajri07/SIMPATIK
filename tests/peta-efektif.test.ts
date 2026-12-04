@@ -5,6 +5,7 @@ import {
   posisiEfektif,
   deskripsiEfektif,
 } from "../src/lib/repositori";
+import { LABEL_STATUS } from "../src/lib/tipe";
 import type { Hasil } from "../src/lib/tipe";
 
 const dasar: Hasil = {
@@ -55,11 +56,16 @@ test("deskripsi peta mendahulukan hasil, lalu B, lalu A", () => {
   );
 });
 
+test("status master-only memakai bahasa yang menjelaskan ketiadaan di pembanding", () => {
+  assert.equal(LABEL_STATUS.HANYA_DI_MASTER, "Tidak ada di Pembanding B");
+});
+
 test("urutan prioritas peta menaruh anomali sebelum AKURAT", () => {
   assert.deepEqual(PRIORITAS_PETA, [
     "PERLU_KOREKSI_JARAK",
     "KANDIDAT_LOKASI_TERDEKAT",
     "TIDAK_DITEMUKAN",
+    "HANYA_DI_MASTER",
     "AKURAT",
   ]);
   const acak = ["AKURAT", "TIDAK_DITEMUKAN", "PERLU_KOREKSI_JARAK"] as const;

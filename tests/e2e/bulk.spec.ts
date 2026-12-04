@@ -2,6 +2,35 @@ import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { masuk } from "./masuk";
 
+test("pilih semua di riwayat membatasi pilihan ke 100 sesi dan tidak memicu 400", async ({ page }) => {
+  await masuk(page);
+  await page.route("**/api/sesi", (route) => route.fulfill({
+    json: {
+      sesi: Array.from({ length: 105 }, (_, i) => ({
+        id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+        nama: `Sesi uji ${i + 1}`,
+        masterIds: ["00000000-0000-4000-8000-000000000001"],
+        toleransi: 15,
+        total: 1,
+        akurat: 1,
+        tinjau: 0,
+        dikonfirmasi: 0,
+        dibuat: "2026-01-01T00:00:00Z",
+      })),
+    },
+  }));
+  await page.route("**/api/master", (route) => route.fulfill({
+    json: { mode: "postgis", masters: [] },
+  }));
+  await page.goto("/riwayat");
+  await expect(page.locator(".intro")).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Pilih semua sesi yang terlihat" }).click();
+  await expect(page.getByText("100 sesi dipilih", { exact: true })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Pilih Sesi uji 105", exact: true })).not.toBeChecked();
+  await page.getByRole("button", { name: "Hapus terpilih" }).click();
+  await expect(page.getByRole("dialog")).toContainText("100 item dipilih");
+});
+
 test("bulk master delete removes selected masters in one request", async ({
   request,
 }) => {

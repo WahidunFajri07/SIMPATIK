@@ -10,6 +10,7 @@ enum Status {
   PERLU_KOREKSI_JARAK
   KANDIDAT_LOKASI_TERDEKAT
   TIDAK_DITEMUKAN
+  HANYA_DI_MASTER
 }
 enum Keputusan {
   BELUM_DITINJAU
@@ -51,6 +52,10 @@ model SesiPencocokan {
   akurat Int @default(0) @map("total_akurat")
   tinjau Int @default(0) @map("total_tinjau")
   dikonfirmasi Int @default(0)
+  sertakanSisaMaster Boolean @default(false) @map("sertakan_sisa_master")
+  totalMasterAcuan Int @default(0) @map("total_master_acuan")
+  totalPembanding Int @default(0) @map("total_pembanding_b")
+  auditSelesai Boolean @default(false) @map("audit_selesai")
   dibuat DateTime @default(now()) @map("dibuat_pada")
   hasil HasilPencocokan[]
   @@map("sesi_pencocokan")
@@ -67,9 +72,9 @@ model HasilPencocokan {
   ay Float? @map("koordinat_a_y")
   status Status @map("status_keterangan")
   jarak Float? @map("jarak_meter")
-  deskripsiB String @default("") @map("deskripsi_b")
-  bx Float @map("koordinat_b_x")
-  by Float @map("koordinat_b_y")
+  deskripsiB String? @map("deskripsi_b")
+  bx Float? @map("koordinat_b_x")
+  by Float? @map("koordinat_b_y")
   keputusan Keputusan @default(BELUM_DITINJAU) @map("keputusan_konfirmasi")
   hasilX Float? @map("hasil_x")
   hasilY Float? @map("hasil_y")
@@ -77,6 +82,7 @@ model HasilPencocokan {
   catatanManual String? @map("catatan_manual")
   geom Unsupported("geometry(Point,4326)")?
   @@index([sesiId, status])
+  @@index([masterId], map: "hasil_pencocokan_titik_master_id_idx")
   @@map("hasil_pencocokan")
 }
 model BatchImpor {

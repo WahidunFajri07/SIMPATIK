@@ -1,6 +1,6 @@
 import { endpoint, json, uuid, body, ApiError } from "@/lib/api";
 import { z } from "zod";
-import { daftarSesi, bacaHasil, ubahSesi, hapusSesiBanyak } from "@/lib/repositori";
+import { daftarSesi, bacaHasil, ubahSesi, ubahToleransiSesi, hapusSesiBanyak } from "@/lib/repositori";
 export const GET = endpoint(async (req) => {
   const q = new URL(req.url).searchParams;
   const id = q.get("id");
@@ -24,9 +24,12 @@ export const GET = endpoint(async (req) => {
 export const PATCH = endpoint(async (req) => {
   const i = await body(
     req,
-    z.object({ id: uuid, nama: z.string().trim().min(1).max(120) }),
+    z.union([
+      z.strictObject({ id: uuid, nama: z.string().trim().min(1).max(120) }),
+      z.strictObject({ id: uuid, toleransi: z.number().finite().min(0).max(10000) }),
+    ]),
   );
-  return json(await ubahSesi(i.id, i.nama));
+  return json("nama" in i ? await ubahSesi(i.id, i.nama) : await ubahToleransiSesi(i.id, i.toleransi));
 });
 export const DELETE = endpoint(async (req) => {
   const queryId = new URL(req.url).searchParams.get("id");

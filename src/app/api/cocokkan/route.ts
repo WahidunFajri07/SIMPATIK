@@ -13,6 +13,8 @@ export const POST = endpoint(async (req) =>
           masterIds: z.array(uuid).min(1).max(50),
           toleransi: z.number().min(0).max(10000),
           titik: z.array(titikSchema).min(1).max(2500),
+          sertakanSisaMaster: z.boolean().optional(),
+          final: z.boolean().optional(),
         }),
       ),
     ),

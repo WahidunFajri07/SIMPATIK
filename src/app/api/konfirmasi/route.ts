@@ -1,5 +1,7 @@
 import { z } from "zod";
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
+import { PassThrough } from "node:stream";
+import { buffer } from "node:stream/consumers";
 import Papa from "papaparse";
 import { endpoint, json, body, uuid, ApiError } from "@/lib/api";
 import {
@@ -11,6 +13,45 @@ import {
   ubahCatatanManual,
 } from "@/lib/repositori";
 import { KEPUTUSAN, STATUS, LABEL_STATUS } from "@/lib/tipe";
+import { BATAS_SISA_MASTER } from "@/lib/rumus-jarak";
+
+const font = { name: "Arial", size: 10 };
+const koordinat = "0.000000";
+const jarak = "0.000";
+const warnaStatus: Record<(typeof STATUS)[number], string> = {
+  AKURAT: "FFDCFCE7",
+  PERLU_KOREKSI_JARAK: "FFFEF3C7",
+  KANDIDAT_LOKASI_TERDEKAT: "FFFFEDD5",
+  TIDAK_DITEMUKAN: "FFFEE2E2",
+  HANYA_DI_MASTER: "FFE0E7FF",
+};
+const isiWarna = (argb: string): ExcelJS.Fill => ({
+  type: "pattern", pattern: "solid", fgColor: { argb },
+});
+
+function lembar(
+  buku: ExcelJS.stream.xlsx.WorkbookWriter,
+  nama: string,
+  kolom: [header: string, width: number, numFmt?: string, warna?: string][],
+  jumlahBaris?: number,
+) {
+  const sheet = buku.addWorksheet(nama, { views: [{ state: "frozen", ySplit: 1 }] });
+  sheet.columns = kolom.map(([header, width, numFmt]) => ({
+    header, width, style: { font, ...(numFmt ? { numFmt } : {}) },
+  }));
+  if (jumlahBaris !== undefined) {
+    sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: jumlahBaris + 1, column: kolom.length } };
+  }
+  const header = sheet.getRow(1);
+  header.height = 22;
+  header.eachCell((cell, index) => {
+    cell.fill = isiWarna(kolom[index - 1][3] ?? "FF134E4A");
+    cell.font = { ...font, bold: true, color: { argb: "FFFFFFFF" } };
+    cell.alignment = { vertical: "middle" };
+  });
+  header.commit();
+  return sheet;
+}
 export const POST = endpoint(async (req) => {
   const input = await body(
     req,
@@ -110,7 +151,7 @@ export const GET = endpoint(async (req) => {
   const semuaSesi = await daftarSesi();
   const sesi = semuaSesi.find((s) => s.id === id);
   if (!sesi) throw new ApiError("Sesi tidak ditemukan.", 404);
-  const hasil = (await bacaHasil(id, 0, 100000)).filter(
+  const hasil = (await bacaHasil(id, 0, 100_000 + BATAS_SISA_MASTER)).filter(
     (h) => filterStatus === "SEMUA" || h.status === filterStatus,
   );
   const keterangan = (h: (typeof hasil)[number]) =>
@@ -127,19 +168,23 @@ export const GET = endpoint(async (req) => {
     "Koordinat B X": h.bx,
     "Koordinat B Y": h.by,
   }));
-  // Golden dataset: pakai koordinat hasil koreksi, fallback ke data B/masternya.
+  // Golden dataset: koordinat hasil koreksi, lalu B, lalu A untuk baris HANYA_DI_MASTER.
   const final = hasil.map((h) => ({
     deskripsi: aman(
       h.hasilDeskripsi || h.deskripsiB || h.deskripsiA || "Tanpa deskripsi",
     ),
-    x: h.hasilX ?? h.bx,
-    y: h.hasilY ?? h.by,
-    status: h.keputusan,
+    x: h.hasilX ?? h.bx ?? h.ax,
+    y: h.hasilY ?? h.by ?? h.ay,
+    status: h.status === "HANYA_DI_MASTER" ? h.status : h.keputusan,
     statusPencocokan: h.status,
     keputusan: h.keputusan,
     sumber: aman(h.sumber),
     keterangan: keterangan(h),
   }));
+  const berkoordinat = final.filter(
+    (f): f is typeof f & { x: number; y: number } =>
+      f.x !== null && f.y !== null,
+  );
   const amanNamaFile = (s: string) =>
     s
       .normalize("NFKD")
@@ -157,14 +202,14 @@ export const GET = endpoint(async (req) => {
       headers: { ...headers, "Content-Type": "text/csv; charset=utf-8" },
     });
   if (format === "kml")
-    return new Response(kml(sesi.nama, final), {
+    return new Response(kml(sesi.nama, berkoordinat), {
       headers: {
         ...headers,
         "Content-Type": "application/vnd.google-earth.kml+xml; charset=utf-8",
       },
     });
   if (format === "geojson")
-    return new Response(JSON.stringify(geojson(final), null, 2), {
+    return new Response(JSON.stringify(geojson(berkoordinat), null, 2), {
       headers: {
         ...headers,
         "Content-Type": "application/geo+json; charset=utf-8",
@@ -192,8 +237,13 @@ export const GET = endpoint(async (req) => {
     { Kategori: "Filter Export", Nilai: filterStatus },
     {
       Kategori: "Master Acuan",
-      Nilai: masters.map((m) => m.nama).join("; ") || "-",
+      Nilai: aman(masters.map((m) => m.nama).join("; ") || "-"),
     },
+    {
+      Kategori: "Total Titik Master Acuan",
+      Nilai: sesi.totalMasterAcuan ?? masters.reduce((n, m) => n + m.total, 0),
+    },
+    { Kategori: "Pembanding B", Nilai: sesi.totalPembanding ?? total },
     { Kategori: "Toleransi (m)", Nilai: sesi.toleransi },
     { Kategori: "Total Titik", Nilai: total },
     ...STATUS.map((s) => ({
@@ -202,36 +252,49 @@ export const GET = endpoint(async (req) => {
       Persentase: persen(hitung(s)),
     })),
   ];
-  const finalRows = final.map((f) => ({
-    "Deskripsi Final": f.deskripsi,
-    "Koordinat X Final": f.x,
-    "Koordinat Y Final": f.y,
-    "Status Pencocokan": f.statusPencocokan,
-    Keputusan: f.keputusan,
-    "Sumber Master": f.sumber,
-    Keterangan: f.keterangan,
-  }));
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(
-    workbook,
-    XLSX.utils.json_to_sheet(rows),
-    "Hasil Pencocokan",
-  );
-  XLSX.utils.book_append_sheet(
-    workbook,
-    XLSX.utils.json_to_sheet(finalRows),
-    "Data Final Siap Pakai",
-  );
-  const ringkasanSheet = XLSX.utils.json_to_sheet(ringkasan);
-  const percentColumn = XLSX.utils.decode_col("D");
-  for (let row = 1; row <= ringkasan.length; row++) {
-    const cell =
-      ringkasanSheet[XLSX.utils.encode_cell({ c: percentColumn, r: row })];
-    if (cell && typeof cell.v === "number") cell.z = "0.00%";
+  const stream = new PassThrough();
+  const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({ stream, useStyles: true });
+  const sheetHasil = lembar(workbook, "Hasil Pencocokan", [
+    ["Deskripsi A", 32], ["Koordinat A X", 18, koordinat], ["Koordinat A Y", 18, koordinat],
+    ["Keterangan", 40, undefined, "FF334155"], ["Jarak (m)", 15, jarak, "FF334155"],
+    ["Deskripsi B", 32, undefined, "FF92400E"], ["Koordinat B X", 18, koordinat, "FF92400E"],
+    ["Koordinat B Y", 18, koordinat, "FF92400E"],
+  ], total);
+  for (const row of rows) sheetHasil.addRow(Object.values(row)).commit();
+  sheetHasil.commit();
+
+  const sheetFinal = lembar(workbook, "Data Final Siap Pakai", [
+    ["Deskripsi Final", 32], ["Koordinat X Final", 20, koordinat], ["Koordinat Y Final", 20, koordinat],
+    ["Status Pencocokan", 34], ["Keputusan", 34], ["Sumber Master", 28], ["Keterangan", 40],
+  ], total);
+  for (const f of final) {
+    const row = sheetFinal.addRow([f.deskripsi, f.x, f.y, f.statusPencocokan, f.keputusan, f.sumber, f.keterangan]);
+    row.getCell(4).fill = isiWarna(warnaStatus[f.statusPencocokan]);
+    row.getCell(5).fill = isiWarna(f.keputusan === "BELUM_DITINJAU" ? "FFF1F5F9" : "FFDBEAFE");
+    row.commit();
   }
-  XLSX.utils.book_append_sheet(workbook, ringkasanSheet, "Ringkasan Audit");
+  sheetFinal.commit();
+
+  const sheetAudit = lembar(workbook, "Ringkasan Audit", [
+    ["Kategori", 32], ["Nilai", 72], ["Jumlah", 15, "#,##0"], ["Persentase", 16, "0.00%"],
+  ]);
+  for (const r of ringkasan) {
+    sheetAudit.addRow([r.Kategori, "Nilai" in r ? r.Nilai : null, "Jumlah" in r ? r.Jumlah : null, "Persentase" in r ? r.Persentase : null]).commit();
+  }
+  for (const [kategori, nilai] of [
+    ["Mencocokkan data asal", "Gunakan Deskripsi dan Koordinat A/B di Hasil Pencocokan."],
+    ["Urutan baris", "Kedua sheet data punya urutan yang sama saat diunduh."],
+    ["BELUM_DITINJAU", "Belum ada keputusan manual; koordinat final masih mengikuti data asal."],
+  ]) {
+    const row = sheetAudit.addRow([kategori, nilai]);
+    row.getCell(2).alignment = { wrapText: true };
+    row.height = 30;
+    row.commit();
+  }
+  sheetAudit.commit();
+  const [bytes] = await Promise.all([buffer(stream), workbook.commit()]);
   return new Response(
-    new Uint8Array(XLSX.write(workbook, { type: "buffer", bookType: "xlsx" })),
+    new Uint8Array(bytes),
     {
       headers: {
         ...headers,

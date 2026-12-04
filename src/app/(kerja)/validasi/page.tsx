@@ -277,7 +277,11 @@ export default function Page() {
                     </td>
                     <td>
                       <strong>{h.deskripsiB || "Tanpa deskripsi"}</strong>
-                      <small>{h.bx.toFixed(6)}, {h.by.toFixed(6)}</small>
+                      <small>
+                        {h.bx !== null && h.by !== null
+                          ? `${h.bx.toFixed(6)}, ${h.by.toFixed(6)}`
+                          : "Tidak ada titik pembanding"}
+                      </small>
                     </td>
                     <td>
                       <strong>{h.deskripsiA || "Tidak ditemukan"}</strong>

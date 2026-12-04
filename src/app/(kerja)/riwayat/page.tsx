@@ -8,6 +8,7 @@ import {
   Plus,
   Search,
   Pencil,
+  RotateCcw,
   Trash2,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -17,11 +18,13 @@ import {
   DialogUbahNama,
 } from "@/components/ui/dialog-aksi";
 import { KepalaHalaman } from "@/components/kepala-halaman";
+import { DialogProsesUlang } from "@/components/modal/dialog-proses-ulang";
+import { PetakanKolom } from "@/components/modal/petakan-kolom";
 import { LatarInteraktif } from "@/components/animasi/latar-interaktif";
 import { api, jumlah } from "@/lib/klien";
 import { useKlikDiLuar } from "@/lib/use-klik-luar";
 import { LABEL_STATUS } from "@/lib/tipe";
-import type { Sesi } from "@/lib/tipe";
+import type { Master, Sesi } from "@/lib/tipe";
 
 const FORMAT_LABEL: Record<string, string> = {
   xlsx: "Excel 3-Sheet",
@@ -32,11 +35,14 @@ const FORMAT_LABEL: Record<string, string> = {
 
 export default function Page() {
   const [sessions, setSessions] = useState<Sesi[]>([]),
+    [masters, setMasters] = useState<Master[]>([]),
     [search, setSearch] = useState(""),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
     [mode, setMode] = useState(""),
     [ubah, setUbah] = useState<Sesi | null>(null),
+    [prosesUlang, setProsesUlang] = useState<Sesi | null>(null),
+    [gantiFile, setGantiFile] = useState<Sesi | null>(null),
     [hapus, setHapus] = useState<Sesi | null>(null),
     [hapusBanyak, setHapusBanyak] = useState(false),
     [selected, setSelected] = useState<string[]>([]),
@@ -53,9 +59,10 @@ export default function Page() {
     try {
       const [s, m] = await Promise.all([
         api<{ sesi: Sesi[] }>("/api/sesi"),
-        api<{ mode: string }>("/api/master"),
+        api<{ masters: Master[]; mode: string }>("/api/master"),
       ]);
       setSessions(s.sesi);
+      setMasters(m.masters);
       setMode(m.mode);
     } catch (e) {
       setError((e as Error).message);
@@ -76,13 +83,23 @@ export default function Page() {
   );
   const visibleIds = visible.map((s) => s.id),
     allVisibleSelected =
-      visibleIds.length > 0 && visibleIds.every((id) => selected.includes(id));
+      visibleIds.length > 0 && visibleIds.slice(0, 100).every((id) => selected.includes(id));
   function pilihSemuaVisible() {
     setSelected((current) =>
       allVisibleSelected
         ? current.filter((id) => !visibleIds.includes(id))
-        : [...new Set([...current, ...visibleIds])],
+        : [...new Set([...current, ...visibleIds])].slice(0, 100),
     );
+  }
+  function pilihSesi(id: string, checked: boolean) {
+    setSelected((current) => {
+      if (!checked) return current.filter((x) => x !== id);
+      if (current.length >= 100) {
+        setToast("Maksimal 100 sesi per penghapusan.");
+        return current;
+      }
+      return [...current, id];
+    });
   }
   return (
     <main className="collection-page">
@@ -160,11 +177,7 @@ export default function Page() {
                     checked={selected.includes(s.id)}
                     onChange={(e) => {
                       e.stopPropagation();
-                      setSelected((current) =>
-                        e.target.checked
-                          ? [...current, s.id]
-                          : current.filter((id) => id !== s.id),
-                      );
+                      pilihSesi(s.id, e.target.checked);
                     }}
                   />
                 </label>
@@ -213,6 +226,14 @@ export default function Page() {
                       aria-label={`Ubah nama ${s.nama}`}
                     >
                       <Pencil size={15} />
+                    </button>
+                    <button
+                      className="icon-btn"
+                      onClick={() => setProsesUlang(s)}
+                      aria-label={`Edit dan proses ulang ${s.nama}`}
+                      title="Edit dan proses ulang"
+                    >
+                      <RotateCcw size={15} />
                     </button>
                     <button
                       className="icon-btn danger"
@@ -362,6 +383,25 @@ export default function Page() {
           setToast("Nama sesi diperbarui.");
           void load();
         }}
+      />
+      {prosesUlang && <DialogProsesUlang
+        key={prosesUlang.id}
+        sesi={prosesUlang}
+        masters={masters}
+        onClose={() => setProsesUlang(null)}
+        onDone={(id) => window.location.assign(`/ruang-kerja?sesi=${id}`)}
+        onGantiFile={(pengaturan) => {
+          setProsesUlang(null);
+          setGantiFile(pengaturan);
+        }}
+      />}
+      <PetakanKolom
+        open={!!gantiFile}
+        onClose={() => setGantiFile(null)}
+        mode="tinjauan"
+        masters={masters}
+        sesiAwal={gantiFile ?? undefined}
+        onDone={(s) => window.location.assign(`/ruang-kerja?sesi=${s.id}`)}
       />
       <DialogHapus
         open={!!hapus}

@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { masuk } from "./masuk";
+import { pilihMasterAcuan } from "./master-acuan";
 
 test("catatan manual tersedia di kartu inspeksi dan tabel", async ({
   page,
@@ -10,6 +11,7 @@ test("catatan manual tersedia di kartu inspeksi dan tabel", async ({
   await page
     .getByLabel("Pilih file data")
     .setInputFiles("public/contoh/Data_Tinjauan_Campuran.csv");
+  await pilihMasterAcuan(page);
   await page
     .getByRole("button", { name: "Mulai pencocokan", exact: true })
     .click();

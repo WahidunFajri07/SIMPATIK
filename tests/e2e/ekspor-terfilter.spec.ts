@@ -6,6 +6,7 @@ import {
 } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import { masuk } from "./masuk";
 
 async function buatSesi(request: APIRequestContext) {
@@ -64,15 +65,42 @@ test("export status memfilter semua format dan mencatat metadata", async ({
   const xlsx = await ambilExport(request, sesi.id, "xlsx", "AKURAT");
   expect(xlsx.ok()).toBeTruthy();
   expect(xlsx.headers()["content-disposition"]).toContain("_AKURAT.xlsx");
-  const workbook = XLSX.read(await xlsx.body(), { type: "buffer" });
+  const bytes = await xlsx.body();
+  const styled = new ExcelJS.Workbook();
+  await styled.xlsx.load(Uint8Array.from(bytes).buffer);
+  expect(styled.worksheets.map((sheet) => sheet.name)).toEqual([
+    "Hasil Pencocokan", "Data Final Siap Pakai", "Ringkasan Audit",
+  ]);
+  const [matched, final, audit] = styled.worksheets;
+  expect(matched.views[0]).toMatchObject({ state: "frozen", ySplit: 1 });
+  expect(final.views[0]).toMatchObject({ state: "frozen", ySplit: 1 });
+  expect(matched.autoFilter).toBe("A1:H2");
+  expect(final.autoFilter).toBe("A1:G2");
+  expect(matched.getRow(1).values).toEqual([
+    , "Deskripsi A", "Koordinat A X", "Koordinat A Y", "Keterangan", "Jarak (m)", "Deskripsi B", "Koordinat B X", "Koordinat B Y",
+  ]);
+  expect(matched.getCell("A1").font.bold).toBe(true);
+  expect(matched.getCell("A1").fill).toMatchObject({ type: "pattern", pattern: "solid" });
+  expect(matched.getColumn(1).width).toBeGreaterThan(16);
+  expect(matched.getCell("B2").value).toBe(107.6);
+  expect(matched.getCell("B2").numFmt).toBe("0.000000");
+  expect(matched.getCell("E2").value).toBe(0);
+  expect(matched.getCell("E2").numFmt).toBe("0.000");
+  expect(final.getCell("D2").value).toBe("AKURAT");
+  expect(final.getCell("E2").value).toBe("BELUM_DITINJAU");
+  expect(final.getCell("D2").fill).toMatchObject({ type: "pattern", pattern: "solid" });
+  expect(final.getCell("E2").fill).toMatchObject({ type: "pattern", pattern: "solid" });
+  expect(audit.getColumn(4).numFmt).toBe("0.00%");
+
+  const workbook = XLSX.read(bytes, { type: "buffer" });
   const summary = XLSX.utils.sheet_to_json<Record<string, unknown>>(
     workbook.Sheets["Ringkasan Audit"],
   );
-  expect(summary.find((row) => row.Keterangan === "Filter Export")?.Nilai).toBe(
+  expect(summary.find((row) => row.Kategori === "Filter Export")?.Nilai).toBe(
     "AKURAT",
   );
   const filteredRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
-    workbook.Sheets["Audit Trail Transparansi"],
+    workbook.Sheets["Hasil Pencocokan"],
   );
   expect(filteredRows).toHaveLength(1);
 

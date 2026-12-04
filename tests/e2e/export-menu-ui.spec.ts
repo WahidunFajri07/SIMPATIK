@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { masuk } from "./masuk";
+import { pilihMasterAcuan } from "./master-acuan";
 
 test("ruang kerja menata menu ekspor dan urutan kolom", async ({ page }) => {
   await masuk(page);
@@ -8,6 +9,7 @@ test("ruang kerja menata menu ekspor dan urutan kolom", async ({ page }) => {
   await page
     .getByLabel("Pilih file data")
     .setInputFiles("public/contoh/Data_Tinjauan_Campuran.csv");
+  await pilihMasterAcuan(page);
   await page
     .getByRole("button", { name: "Mulai pencocokan", exact: true })
     .click();
@@ -45,7 +47,26 @@ test("ruang kerja menata menu ekspor dan urutan kolom", async ({ page }) => {
 
   const sessionButton = page.getByRole("button", { name: /SESI AKTIF/ });
   await sessionButton.click();
-  await expect(page.locator(".session-menu")).toBeVisible();
+  const sessionMenu = page.locator(".session-menu");
+  await expect(sessionMenu).toBeVisible();
+  await expect(sessionMenu.locator(".session-list-title")).toHaveText("PILIH SESI LAIN");
+  await expect(page.locator(".session-environment")).toContainText(/PostGIS aktif|Demo lokal|Menghubungkan/);
+  await expect(page.locator(".topbar-actions .environment")).toHaveCount(0);
+  const [triggerBox, menuBox, drawerBox, menuLayer, drawerLayer] = await Promise.all([
+    sessionButton.boundingBox(),
+    sessionMenu.boundingBox(),
+    page.getByRole("region", { name: "Hasil pencocokan" }).boundingBox(),
+    sessionMenu.evaluate((element) => Number(getComputedStyle(element).zIndex)),
+    page.getByRole("region", { name: "Hasil pencocokan" }).evaluate((element) => Number(getComputedStyle(element).zIndex)),
+  ]);
+  expect(triggerBox).not.toBeNull();
+  expect(menuBox).not.toBeNull();
+  expect(drawerBox).not.toBeNull();
+  expect(Math.abs(menuBox!.width - triggerBox!.width)).toBeLessThanOrEqual(1);
+  expect(menuBox!.y).toBeGreaterThanOrEqual(triggerBox!.y + triggerBox!.height);
+  expect(menuBox!.y + menuBox!.height).toBeLessThanOrEqual(drawerBox!.y + 1);
+  expect(menuLayer).toBeGreaterThan(drawerLayer);
+  await expect(sessionMenu.locator(".session-list")).toHaveCSS("overflow-y", "auto");
   await page.getByRole("region", { name: "Peta koordinat interaktif" }).click({
     position: { x: 10, y: 10 },
   });
@@ -59,6 +80,7 @@ test("laci full berada di atas HUD dan kontrol peta", async ({ page }) => {
   await page
     .getByLabel("Pilih file data")
     .setInputFiles("public/contoh/Data_Tinjauan_Campuran.csv");
+  await pilihMasterAcuan(page);
   await page
     .getByRole("button", { name: "Mulai pencocokan", exact: true })
     .click();
@@ -83,16 +105,17 @@ test("kontrol peta berada di bawah kartu inspeksi", async ({ page }) => {
   await page
     .getByLabel("Pilih file data")
     .setInputFiles("public/contoh/Data_Tinjauan_Campuran.csv");
+  await pilihMasterAcuan(page);
   await page
     .getByRole("button", { name: "Mulai pencocokan", exact: true })
     .click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.locator(".data-row").first().click();
-  await page.getByRole("button", { name: "Lihat detail", exact: true }).click();
 
   const card = page.getByRole("complementary", { name: "Inspeksi titik" });
   const controls = page.locator(".map-controls");
-  await expect(card).toHaveClass(/inspection-card-detail/);
+  await expect(card).toBeVisible();
+  await expect(card).toHaveCSS("transform", "none");
   await expect(controls).toBeVisible();
   const [cardLayer, controlsLayer] = await Promise.all([
     card.evaluate((element) => Number(getComputedStyle(element).zIndex)),

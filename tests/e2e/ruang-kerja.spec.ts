@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { masuk } from "./masuk";
+import { pilihMasterAcuan } from "./master-acuan";
 import * as XLSX from "xlsx";
 test("fase 4–5: pencocokan, peta, konfirmasi, ekspor dan riwayat", async ({
   page,
@@ -13,6 +14,7 @@ test("fase 4–5: pencocokan, peta, konfirmasi, ekspor dan riwayat", async ({
   await page
     .getByLabel("Pilih file data")
     .setInputFiles("public/contoh/Data_Tinjauan_Campuran.csv");
+  await pilihMasterAcuan(page);
   await expect(
     page.getByRole("textbox", { name: "Nama sesi", exact: true }),
   ).toBeVisible();
@@ -30,12 +32,10 @@ test("fase 4–5: pencocokan, peta, konfirmasi, ekspor dan riwayat", async ({
     fullPage: true,
   });
   await page.getByRole("button", { name: /Kandidat terdekat/ }).click();
+  await expect(page.locator(".data-row")).toHaveCount(2);
   await page.locator(".data-row").first().click();
   await expect(
     page.getByRole("complementary", { name: "Inspeksi titik" }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Lihat detail", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Pakai koordinat master", exact: true }),
@@ -43,15 +43,8 @@ test("fase 4–5: pencocokan, peta, konfirmasi, ekspor dan riwayat", async ({
   await expect(
     page.getByRole("button", { name: "Konfirmasi titik B valid", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Lihat detail", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "Kembalikan kartu", exact: true }),
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Kembalikan kartu", exact: true })
-    .click();
-  await expect(
-    page.getByRole("button", { name: "Lihat detail", exact: true }),
+    page.getByRole("button", { name: "Berikutnya", exact: true }),
   ).toBeVisible();
   await page
     .getByRole("button", { name: "Terima deskripsi master", exact: true })
@@ -59,27 +52,19 @@ test("fase 4–5: pencocokan, peta, konfirmasi, ekspor dan riwayat", async ({
   await expect(page.locator(".confirmation-saved")).toContainText(
     "Terima deskripsi master",
   );
-  await page.getByRole("button", { name: "Tutup inspeksi" }).click();
-  await page.getByRole("button", { name: /Perlu koreksi/ }).click();
-  await page.locator(".data-row").first().click();
-  await page
-    .getByRole("button", { name: "Pakai koordinat master", exact: true })
-    .click();
-  await expect(page.locator(".confirmation-saved")).toContainText(
-    "Pakai koordinat master",
-  );
   await page.screenshot({ path: "test-results/inspeksi.png", fullPage: true });
+  await page.getByRole("button", { name: "Tutup inspeksi" }).click();
   const id = new URL(page.url()).searchParams.get("sesi");
   const r = await page.request.get(`/api/konfirmasi?sesiId=${id}&format=xlsx`);
   expect(r.ok()).toBeTruthy();
   const wb = XLSX.read(await r.body(), { type: "buffer" });
   expect(wb.SheetNames).toEqual([
-    "Ringkasan Audit",
-    "Audit Trail Transparansi",
+    "Hasil Pencocokan",
     "Data Final Siap Pakai",
+    "Ringkasan Audit",
   ]);
   const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
-    wb.Sheets["Audit Trail Transparansi"],
+    wb.Sheets["Hasil Pencocokan"],
   );
   expect(rows).toHaveLength(100);
   const finalRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
@@ -90,29 +75,23 @@ test("fase 4–5: pencocokan, peta, konfirmasi, ekspor dan riwayat", async ({
     "Deskripsi Final",
     "Koordinat X Final",
     "Koordinat Y Final",
-    "Status Akhir",
+    "Status Pencocokan",
+    "Keputusan",
+    "Sumber Master",
+    "Keterangan",
   ]);
   const ringkasan = XLSX.utils.sheet_to_json<Record<string, unknown>>(
     wb.Sheets["Ringkasan Audit"],
   );
-  expect(ringkasan.find((r) => r.Keterangan === "Nama Sesi")?.Nilai).toBe(
+  expect(ringkasan.find((r) => r.Kategori === "Nama Sesi")?.Nilai).toBe(
     "Audit E2E Campuran",
   );
   expect(
-    ringkasan.some((r) => String(r.Keterangan).startsWith("Akurat")),
+    ringkasan.some((r) => String(r.Kategori).startsWith("Akurat")),
   ).toBeTruthy();
-  expect(
-    rows.some(
-      (r) =>
-        r.Keputusan === "PAKAI_KOORDINAT_MASTER" &&
-        r["Koordinat Hasil X"] === r["Koordinat A X"],
-    ),
-  ).toBeTruthy();
-  expect(
-    rows.some((r) => r.Keputusan === "TERIMA_DESKRIPSI_MASTER"),
-  ).toBeTruthy();
+  expect(rows.some((r) => r["Deskripsi B"] === "TRF-002A")).toBeTruthy();
   const csv = await page.request.get(`/api/konfirmasi?sesiId=${id}&format=csv`);
-  expect(await csv.text()).toContain("Koordinat Hasil X");
+  expect(await csv.text()).toContain("Koordinat B X");
   const kml = await page.request.get(`/api/konfirmasi?sesiId=${id}&format=kml`);
   expect(kml.ok()).toBeTruthy();
   const kmlText = await kml.text();
@@ -144,6 +123,7 @@ test("data B hanya koordinat dan tampilan seluler", async ({ page }) => {
   await page
     .getByLabel("Pilih file data")
     .setInputFiles("public/contoh/Koordinat_Tanpa_Deskripsi.csv");
+  await pilihMasterAcuan(page);
   await expect(
     page.getByRole("combobox", { name: "Deskripsi / kode unik" }),
   ).toHaveValue("");

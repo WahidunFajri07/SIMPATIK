@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { AlertTriangle, Trash2 } from "lucide-react";
+import { AlertTriangle, LoaderCircle, Trash2 } from "lucide-react";
 import { Modal } from "./dialog";
 import { Button } from "./button";
 import type { Master } from "@/lib/tipe";
@@ -23,12 +23,15 @@ export function DialogHapus({
   onClose: () => void;
   onHapus: () => Promise<void>;
 }) {
-  const [hapus, setHapus] = useState(false);
+  const [hapus, setHapus] = useState(false), [error, setError] = useState("");
   useEffect(() => {
-    if (open) setHapus(false);
+    if (open) {
+      setHapus(false);
+      setError("");
+    }
   }, [open]);
   return (
-    <Modal open={open} onClose={onClose} title={judul} description={akibat}>
+    <Modal open={open} onClose={() => !hapus && onClose()} title={judul} description={akibat}>
       <div className="danger-note">
         <AlertTriangle size={15} />
         <div>
@@ -37,24 +40,29 @@ export function DialogHapus({
         </div>
       </div>
       <div className="modal-actions">
-        <Button variant="secondary" onClick={onClose}>
+        <Button variant="secondary" disabled={hapus} onClick={onClose}>
           Batal
         </Button>
         <Button
           className="btn-danger"
           disabled={hapus}
+          aria-busy={hapus}
           onClick={async () => {
             setHapus(true);
+            setError("");
             try {
               await onHapus();
+            } catch (e) {
+              setError((e as Error).message);
             } finally {
               setHapus(false);
             }
           }}
         >
-          <Trash2 size={15} /> {hapus ? "Menghapus…" : "Hapus permanen"}
+          {hapus ? <LoaderCircle className="spin" size={15} /> : <Trash2 size={15} />} {hapus ? "Menghapus…" : "Hapus permanen"}
         </Button>
       </div>
+      {error && <p className="dialog-action-error" role="alert">{error}</p>}
     </Modal>
   );
 }
@@ -77,12 +85,15 @@ export function DialogHapusBanyak({
   onClose: () => void;
   onHapus: () => Promise<void>;
 }) {
-  const [hapus, setHapus] = useState(false);
+  const [hapus, setHapus] = useState(false), [error, setError] = useState("");
   useEffect(() => {
-    if (open) setHapus(false);
+    if (open) {
+      setHapus(false);
+      setError("");
+    }
   }, [open]);
   return (
-    <Modal open={open} onClose={onClose} title={judul} description={akibat}>
+    <Modal open={open} onClose={() => !hapus && onClose()} title={judul} description={akibat}>
       <div className="danger-note">
         <AlertTriangle size={15} />
         <div>
@@ -91,24 +102,29 @@ export function DialogHapusBanyak({
         </div>
       </div>
       <div className="modal-actions">
-        <Button variant="secondary" onClick={onClose}>
+        <Button variant="secondary" disabled={hapus} onClick={onClose}>
           Batal
         </Button>
         <Button
           className="btn-danger"
           disabled={hapus}
+          aria-busy={hapus}
           onClick={async () => {
             setHapus(true);
+            setError("");
             try {
               await onHapus();
+            } catch (e) {
+              setError((e as Error).message);
             } finally {
               setHapus(false);
             }
           }}
         >
-          <Trash2 size={15} /> {hapus ? "Menghapus…" : "Hapus permanen"}
+          {hapus ? <LoaderCircle className="spin" size={15} /> : <Trash2 size={15} />} {hapus ? "Menghapus…" : "Hapus permanen"}
         </Button>
       </div>
+      {error && <p className="dialog-action-error" role="alert">{error}</p>}
     </Modal>
   );
 }

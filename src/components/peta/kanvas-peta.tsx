@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useKlikDiLuar } from "@/lib/use-klik-luar";
 import { motion, useReducedMotion } from "framer-motion";
 import maplibregl, { type Map as Peta } from "maplibre-gl";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import { ScatterplotLayer, ArcLayer, TextLayer } from "@deck.gl/layers";
-import type { Layer } from "@deck.gl/core";
+import type { Layer, PickingInfo } from "@deck.gl/core";
 import {
   Plus,
   Minus,
@@ -14,7 +15,7 @@ import {
   Layers2,
   Mountain,
 } from "lucide-react";
-import type { Hasil } from "@/lib/tipe";
+import { LABEL_STATUS, type Hasil, type Status } from "@/lib/tipe";
 import { meter } from "@/lib/klien";
 type Point = {
   id: string;
@@ -24,18 +25,28 @@ type Point = {
   jenis: string;
   status: string;
   keputusan?: string;
+  sumber?: string | null;
+  jarak?: number | null;
+  deskripsiA?: string | null;
+  deskripsiB?: string | null;
+  ax?: number | null;
+  ay?: number | null;
+  bx?: number | null;
+  by?: number | null;
 };
 const colors: Record<string, [number, number, number, number]> = {
-  MASTER: [37, 99, 235, 220],
-  AKURAT: [20, 150, 126, 220],
-  PERLU_KOREKSI_JARAK: [245, 158, 11, 235],
-  KANDIDAT_LOKASI_TERDEKAT: [37, 99, 235, 235],
-  TIDAK_DITEMUKAN: [157, 163, 171, 230],
+  MASTER: [37, 99, 235, 255],
+  AKURAT: [245, 158, 11, 255],
+  PERLU_KOREKSI_JARAK: [245, 158, 11, 255],
+  KANDIDAT_LOKASI_TERDEKAT: [245, 158, 11, 255],
+  TIDAK_DITEMUKAN: [245, 158, 11, 255],
 };
 /** Titik yang sudah diputuskan berubah hijau agar terlihat selesai di peta. */
 const TERKONFIRMASI: [number, number, number, number] = [16, 185, 129, 255];
+const HANYA_MASTER: [number, number, number, number] = [99, 102, 241, 255];
+const jarakLabel = (value?: number | null) => value === null || value === undefined ? "—" : `${value.toFixed(1)} m`;
 const sudahDitinjau = (p: Point) =>
-  p.jenis === "tinjauan" && !!p.keputusan && p.keputusan !== "BELUM_DITINJAU";
+  p.jenis === "tinjauan" && p.status !== "HANYA_DI_MASTER" && !!p.keputusan && p.keputusan !== "BELUM_DITINJAU";
 const OSM_TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const ESRI_TILES =
   "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
@@ -49,22 +60,27 @@ export function KanvasPeta({
   statusFilter,
   focus,
   clean = false,
+  hudContainer,
+  latihan,
 }: {
   sesiId?: string;
   selected: Hasil | null;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, jenis: "master" | "tinjauan") => void;
   refresh: number;
   drawerHeight: number;
   statusFilter?: string;
   focus: { side: "A" | "B" };
   clean?: boolean;
+  hudContainer?: HTMLElement | null;
+  latihan?: Hasil | null;
 }) {
   const reduceMotion = useReducedMotion();
   const container = useRef<HTMLDivElement>(null),
     map = useRef<Peta | null>(null),
-    overlay = useRef<MapboxOverlay | null>(null),
-    select = useRef(onSelect);
+    select = useRef(onSelect),
+    overlay = useRef<MapboxOverlay | null>(null);
   const [points, setPoints] = useState<Point[]>([]),
+    [hovered, setHovered] = useState<{ object: Point; x: number; y: number } | null>(null),
     [ready, setReady] = useState(false),
     [tilesReady, setTilesReady] = useState(false),
     [notice, setNotice] = useState(""),
@@ -111,7 +127,7 @@ export function KanvasPeta({
               id: "basemap",
               type: "raster",
               source: "basemap",
-              paint: { "raster-opacity": 0.88, "raster-saturation": -0.65 },
+              paint: { "raster-opacity": 1 },
             },
           ],
         },
@@ -143,6 +159,12 @@ export function KanvasPeta({
         setSatellite(true);
       }
     });
+    const clearHover = () => {
+      setHovered(null);
+      if (container.current) container.current.style.cursor = "default";
+      m.getCanvas().style.cursor = "";
+    };
+    m.on("movestart", clearHover);
     m.on("moveend", () => {
       const p = m.getCenter();
       setPosition({ x: p.lng, y: p.lat });
@@ -150,7 +172,8 @@ export function KanvasPeta({
     });
     m.on("mousemove", (e) => setCursor({ x: e.lngLat.lng, y: e.lngLat.lat }));
     m.on("mouseleave", () => {
-      if (m) setCursor({ x: m.getCenter().lng, y: m.getCenter().lat });
+      clearHover();
+      setCursor({ x: m.getCenter().lng, y: m.getCenter().lat });
     });
     return () => {
       setReady(false);
@@ -162,6 +185,14 @@ export function KanvasPeta({
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
+    if (latihan !== undefined) {
+      setHovered(null);
+      setPoints(latihan ? [
+        { id: latihan.masterId!, x: latihan.ax!, y: latihan.ay!, deskripsi: latihan.deskripsiA ?? "", jenis: "master", status: "MASTER" },
+        { id: latihan.id, x: latihan.hasilX ?? latihan.bx!, y: latihan.hasilY ?? latihan.by!, deskripsi: latihan.deskripsiB ?? "", jenis: "tinjauan", status: latihan.status, keputusan: latihan.keputusan },
+      ] : []);
+      return;
+    }
     let timer: ReturnType<typeof setTimeout>,
       controller: AbortController | undefined;
     async function fetchPoints() {
@@ -177,8 +208,8 @@ export function KanvasPeta({
         zoom: String(m.getZoom()),
       });
       if (sesiId) q.set("sesiId", sesiId);
-      if (statusFilter && statusFilter !== "SEMUA")
-        q.set("status", statusFilter);
+      // Shortcut status hanya menyaring tabel; peta selalu menampilkan konteks B semua status.
+
       try {
         const r = await fetch("/api/titik-peta?" + q, {
           signal: controller.signal,
@@ -211,94 +242,138 @@ export function KanvasPeta({
       controller?.abort();
       m.off("moveend", update);
     };
-  }, [ready, sesiId, refresh, statusFilter]);
+  }, [ready, sesiId, refresh, statusFilter, selected?.id, latihan]);
   useEffect(() => {
     const o = overlay.current;
     if (!o) return;
+    const onHover = ({ object, x, y }: PickingInfo<Point>) => {
+      const m = map.current;
+      const point = m && !m.isMoving() ? object : null;
+      setHovered(point ? { object: point, x, y } : null);
+      if (m) m.getCanvas().style.cursor = point ? "pointer" : "";
+    };
+    const onClick = ({ object }: PickingInfo<Point>) => {
+      if (object) select.current(object.id, object.jenis === "master" ? "master" : "tinjauan");
+    };
     const layers: Layer[] = [
       new ScatterplotLayer<Point>({
         id: "titik-master",
         data: points.filter((p) => p.jenis === "master"),
         getPosition: (p) => [p.x, p.y],
         getFillColor: colors.MASTER,
-        getRadius: 5,
+        parameters: { depthCompare: "always", depthWriteEnabled: false },
+        getRadius: 6.5,
         radiusUnits: "pixels",
-        radiusMinPixels: 3,
+        radiusMinPixels: 6.5,
         stroked: true,
-        getLineColor: [255, 255, 255, 230],
+        getLineColor: [255, 255, 255, 240],
         getLineWidth: 1,
         lineWidthUnits: "pixels",
-        pickable: false,
+        pickable: true,
+        onClick,
       }),
       new ScatterplotLayer<Point>({
         id: "titik-tinjauan",
         data: points.filter((p) => p.jenis === "tinjauan"),
         getPosition: (p) => [p.x, p.y],
         getFillColor: (p) =>
-          sudahDitinjau(p)
-            ? TERKONFIRMASI
-            : (colors[p.status] ?? colors.MASTER),
-        getRadius: 3,
+          p.status === "HANYA_DI_MASTER"
+            ? HANYA_MASTER
+            : sudahDitinjau(p)
+              ? TERKONFIRMASI
+              : (colors[p.status] ?? colors.MASTER),
+        getRadius: 4.5,
         radiusUnits: "pixels",
-        radiusMinPixels: 3,
+        radiusMinPixels: 4.5,
         stroked: true,
-        getLineColor: [255, 255, 255, 230],
+        getLineColor: (p) => p.status === "HANYA_DI_MASTER" ? [255, 255, 255, 255] : [255, 255, 255, 230],
         getLineWidth: 1,
         lineWidthUnits: "pixels",
         pickable: true,
-        onClick: (info) => {
-          if (info.object) select.current(info.object.id);
-        },
+        parameters: { depthCompare: "always", depthWriteEnabled: false },
+        onClick,
       }),
     ];
     if (selected) {
       // Posisi efektif: hasil koreksi bila sudah dikonfirmasi.
-      const tx = selected.hasilX ?? selected.bx,
-        ty = selected.hasilY ?? selected.by;
+      const tx = selected.hasilX ?? selected.bx ?? selected.ax,
+        ty = selected.hasilY ?? selected.by ?? selected.ay;
+      if (tx === null || ty === null) return;
       const terkoreksi =
         tx !== selected.bx || ty !== selected.by ? true : false;
-      const endpoints = [
-        { x: tx, y: ty, label: terkoreksi ? "B · Terkoreksi" : "B · Tinjauan" },
-        ...(selected.ax !== null && selected.ay !== null
-          ? [{ x: selected.ax, y: selected.ay, label: "A · Master" }]
-          : []),
-      ];
-      layers.push(
-        new ScatterplotLayer({
-          id: "titik-aktif",
-          data: endpoints,
-          getPosition: (p: { x: number; y: number }) => [p.x, p.y],
-          getFillColor: [255, 255, 255, 255],
-          getLineColor: [8, 128, 119, 255],
+      const hanyaMaster = selected.status === "HANYA_DI_MASTER";
+      const hasilAktif: Point & { label: string } = {
+        ...selected,
+        x: tx,
+        y: ty,
+        deskripsi: selected.hasilDeskripsi || selected.deskripsiB || selected.deskripsiA || "Tanpa deskripsi",
+        jenis: "tinjauan",
+        label: hanyaMaster ? "A · Tidak ada di Pembanding B" : terkoreksi ? "B · Terkoreksi" : "B · Tinjauan",
+      };
+      const masterAktif = !hanyaMaster && selected.ax !== null && selected.ay !== null
+        ? [{ ...hasilAktif, id: selected.masterId ?? selected.id, x: selected.ax, y: selected.ay, jenis: "master", status: "MASTER", deskripsi: selected.deskripsiA ?? "Tanpa deskripsi", label: "A · Master" }]
+        : [];
+      const endpoints = [...masterAktif, hasilAktif];
+      // Titik aktif tetap pada layer A/B masing-masing agar B tetangga tidak tertutup.
+      const titikAktif = (id: string, data: Point[], radius: number, warna: [number, number, number, number]) =>
+        new ScatterplotLayer<Point>({
+          id,
+          data,
+          getPosition: (p) => [p.x, p.y],
+          getFillColor: warna,
+          getLineColor: [255, 255, 255, 255],
           stroked: true,
-          getRadius: 9,
+          getRadius: radius,
           radiusUnits: "pixels",
-          getLineWidth: 3,
+          getLineWidth: 1,
           lineWidthUnits: "pixels",
-        }),
-      );
+          pickable: true,
+          parameters: { depthCompare: "always", depthWriteEnabled: false },
+          onClick,
+        });
+      layers.splice(1, 0, titikAktif("master-aktif", masterAktif, 8, colors.MASTER));
+      layers.push(titikAktif("hasil-aktif", [hasilAktif], 4.5,
+        hanyaMaster ? HANYA_MASTER : sudahDitinjau(hasilAktif) ? TERKONFIRMASI : colors.PERLU_KOREKSI_JARAK));
       // Garis anomali disembunyikan setelah titik diputuskan.
       if (
+        selected.status !== "HANYA_DI_MASTER" &&
         selected.ax !== null &&
         selected.ay !== null &&
         selected.keputusan === "BELUM_DITINJAU"
-      )
+      ) {
+        const garis = {
+          data: [selected].filter((p) =>
+            (p.hasilX ?? p.bx ?? p.ax) !== null &&
+            (p.hasilY ?? p.by ?? p.ay) !== null,
+          ),
+          getSourcePosition: (p: Hasil): [number, number] => [p.ax!, p.ay!],
+          getTargetPosition: (p: Hasil): [number, number] => [
+            (p.hasilX ?? p.bx ?? p.ax)!,
+            (p.hasilY ?? p.by ?? p.ay)!,
+          ],
+          getHeight: 0.5,
+          greatCircle: false,
+        };
         layers.push(
           new ArcLayer<Hasil>({
+            ...garis,
+            id: "garis-halo",
+            getSourceColor: [255, 255, 255, 230],
+            getTargetColor: [255, 255, 255, 230],
+            getWidth: 5,
+          }),
+          new ArcLayer<Hasil>({
+            ...garis,
             id: "garis-jarak",
-            data: [selected],
-            getSourcePosition: (p) => [p.ax!, p.ay!],
-            getTargetPosition: (p) => [p.hasilX ?? p.bx, p.hasilY ?? p.by],
-            getSourceColor: [10, 142, 124],
-            getTargetColor: [228, 159, 75],
+            getSourceColor: colors.MASTER,
+            getTargetColor: colors.PERLU_KOREKSI_JARAK,
             getWidth: 3,
-            getHeight: 0.5,
-            greatCircle: false,
           }),
         );
+      }
       const labels = [
         ...endpoints,
-        ...(selected.ax !== null && selected.ay !== null
+        ...(selected.status !== "HANYA_DI_MASTER" && selected.ax !== null && selected.ay !== null && tx !== null && ty !== null
           ? [
               {
                 x: (selected.ax + tx) / 2,
@@ -326,20 +401,7 @@ export function KanvasPeta({
         }),
       );
     }
-    o.setProps({
-      layers,
-      getTooltip: ({ object }) =>
-        object?.deskripsi
-          ? {
-              text: object.deskripsi,
-              style: {
-                backgroundColor: "#204b43",
-                fontSize: "11px",
-                borderRadius: "6px",
-              },
-            }
-          : null,
-    });
+    o.setProps({ layers, onHover });
   }, [points, selected, ready]);
   useEffect(() => {
     if (!selected || !map.current || !ready) return;
@@ -347,8 +409,8 @@ export function KanvasPeta({
       hasMaster = selected.ax !== null && selected.ay !== null,
       fx = hasMaster ? selected.ax! : null,
       fy = hasMaster ? selected.ay! : null,
-      tx = focus.side === "A" && fx != null ? fx : selected.hasilX ?? selected.bx,
-      ty = focus.side === "A" && fy != null ? fy : selected.hasilY ?? selected.by,
+      tx = focus.side === "A" && fx != null ? fx : selected.hasilX ?? selected.bx ?? selected.ax,
+      ty = focus.side === "A" && fy != null ? fy : selected.hasilY ?? selected.by ?? selected.ay,
       padding = clean
         ? { top: 105, bottom: 105, left: 105, right: 105 }
         : {
@@ -360,6 +422,7 @@ export function KanvasPeta({
             left: 130,
             right: window.innerWidth > 1100 ? 390 : 40,
           };
+    if (tx === null || ty === null) return;
     m.flyTo({
       center: [tx, ty],
       zoom: 17,
@@ -372,10 +435,65 @@ export function KanvasPeta({
     if (!m) return;
     const source = m.getSource("basemap") as maplibregl.RasterTileSource;
     source.setTiles(satellite ? [jalanTiles] : [ESRI_TILES]);
-    m.setPaintProperty("basemap", "raster-saturation", satellite ? -0.65 : 0);
-    m.setPaintProperty("basemap", "raster-opacity", satellite ? 0.88 : 1);
     setSatellite(!satellite);
   }
+  const mapReadouts = (
+    <div
+      className={`map-readouts ${satellite ? "map-satellite" : ""}`}
+    >
+      <div
+        className={`map-location map-cursor-hud ${satellite ? "map-satellite" : ""}`}
+      >
+        <span className="tiny-dot" />
+        <span>WGS84</span>
+        <span className="mono">
+          {cursor ? cursor.y.toFixed(4) : position.y.toFixed(4)}° /
+          {cursor ? cursor.x.toFixed(4) : position.x.toFixed(4)}°
+        </span>
+      </div>
+      <div className="map-legend" ref={legendRef}>
+        <button
+          className="legend-pill"
+          onClick={() => setLegendOpen(!legendOpen)}
+          aria-expanded={legendOpen}
+          aria-label={`Info Peta · ${points.length} titik`}
+        >
+          <i style={{ background: "#2563EB" }} />
+          <i style={{ background: "#F59E0B" }} />
+          <i style={{ background: "#10B981" }} /> Info Peta ·{" "}
+          {points.length} titik
+        </button>
+        {legendOpen && (
+          <motion.div
+            className="map-legend-details"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            transition={
+              reduceMotion
+                ? { duration: 0 }
+                : { type: "spring", stiffness: 300, damping: 28 }
+            }
+          >
+            <div>
+              <i style={{ background: "#2563EB" }} /> Master A
+            </div>
+            <div>
+              <i style={{ background: "#F59E0B" }} /> Tinjauan B
+            </div>
+            <div>
+              <i style={{ background: "#10B981" }} /> Sudah dikonfirmasi
+            </div>
+            <div>
+              <i style={{ background: "#6366F1" }} /> Tidak ada di Pembanding B
+            </div>
+          </motion.div>
+        )}
+      </div>
+    </div>
+  );
+  const point = hovered?.object;
+  const overlap = point?.jenis === "tinjauan" && point.status !== "HANYA_DI_MASTER" &&
+    point.jarak != null && point.jarak <= 1 && point.deskripsiA != null;
   return (
     <>
       <div
@@ -389,54 +507,36 @@ export function KanvasPeta({
         data-map-mode={satellite ? "satellite" : "standard"}
       />
       <div className="map-gradient" />
-      <div
-        className={`map-readouts ${satellite ? "map-satellite" : ""}`}
-        style={{ bottom: clean ? "18px" : `calc(${drawerHeight}dvh + 42px)` }}
-      >
+      {hovered && point && (
         <div
-          className={`map-location map-cursor-hud ${satellite ? "map-satellite" : ""}`}
+          role="tooltip"
+          className={`map-point-tooltip ${satellite ? "map-satellite" : ""}`}
+          style={{
+            left: hovered.x + 14,
+            top: hovered.y + 14,
+            translate: `${hovered.x + 255 > (container.current?.clientWidth ?? Infinity) ? "calc(-100% - 28px)" : "0"} ${hovered.y + 135 > (container.current?.clientHeight ?? Infinity) ? "calc(-100% - 28px)" : "0"}`,
+          }}
         >
-          <span className="tiny-dot" />
-          <span>WGS84</span>
-          <span className="mono">
-            {cursor ? cursor.y.toFixed(4) : position.y.toFixed(4)}° /
-            {cursor ? cursor.x.toFixed(4) : position.x.toFixed(4)}°
-          </span>
-        </div>
-        <div className="map-legend" ref={legendRef}>
-          <button
-            className="legend-pill"
-            onClick={() => setLegendOpen(!legendOpen)}
-            aria-expanded={legendOpen}
-            aria-label={`Keterangan peta · ${points.length} titik`}
-          >
-            <i style={{ background: "#2563EB" }} /> Keterangan peta ·{" "}
-            {points.length} titik
-          </button>
-          {legendOpen && (
-            <motion.div
-              className="map-legend-details"
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              transition={
-                reduceMotion
-                  ? { duration: 0 }
-                  : { type: "spring", stiffness: 300, damping: 28 }
-              }
-            >
-              <div>
-                <i style={{ background: "#2563EB" }} /> Master A
-              </div>
-              <div>
-                <i style={{ background: "#F59E0B" }} /> Tinjauan B
-              </div>
-              <div>
-                <i style={{ background: "#10B981" }} /> Sudah dikonfirmasi
-              </div>
-            </motion.div>
+          {overlap && <span><b>Master A:</b> {point.deskripsiA}</span>}
+          {point.jenis === "master" || point.status === "HANYA_DI_MASTER" ? (
+            <>
+              <strong>{point.jenis === "master" ? "Master A" : "Tidak ada di Pembanding B"}</strong>
+              <span>{point.deskripsi}</span>
+            </>
+          ) : (
+            <>
+              <span><b>Pembanding B:</b> {point.deskripsiB || "Tanpa deskripsi"}</span>
+              <small>{LABEL_STATUS[point.status as Status]} · Jarak: {jarakLabel(point.jarak)}</small>
+            </>
+          )}
+          {(overlap || point.jenis === "master" || point.status === "HANYA_DI_MASTER") && (
+            <small>Sumber Master: {point.sumber || "Tidak diketahui"}</small>
           )}
         </div>
-      </div>
+      )}
+      {!clean && hudContainer
+        ? createPortal(mapReadouts, hudContainer)
+        : mapReadouts}
       <div className={`map-controls ${satellite ? "map-satellite" : ""}`}>
         <div>
           <button

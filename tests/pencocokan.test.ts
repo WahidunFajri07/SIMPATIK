@@ -223,3 +223,49 @@ test("grid spasial menangani batas sel dan 50.000 titik", () => {
   assert.equal(h.masterId, "1999");
   assert.equal(h.status, "KANDIDAT_LOKASI_TERDEKAT");
 });
+
+test("audit dua arah menambah 11 master unik yang belum dirujuk oleh 640 B", async () => {
+  const { buatSisaMaster } = await import("../src/lib/rumus-jarak");
+  const masterAudit: Master[] = [{
+    id: "audit",
+    nama: "Master audit",
+    kategori: "TRAFO",
+    file: "audit.csv",
+    total: 650,
+    dibuat: "",
+  }];
+  const titikAudit: TitikMaster[] = Array.from({ length: 650 }, (_, i) => ({
+    id: String(i + 1),
+    masterId: "audit",
+    deskripsi: `A-${i + 1}`,
+    bersih: `A${i + 1}`,
+    x: 107 + i / 10000,
+    y: -6.9,
+  }));
+  const pencocok = buatPencocok(titikAudit, masterAudit, 15);
+  const hasilB = Array.from({ length: 640 }, (_, i) =>
+    pencocok(
+      {
+        deskripsi: `A-${i === 639 ? 1 : i + 1}`,
+        x: titikAudit[i === 639 ? 0 : i].x,
+        y: titikAudit[i === 639 ? 0 : i].y,
+      },
+      `b-${i + 1}`,
+      "audit-sesi",
+    ),
+  );
+  const sisa = buatSisaMaster(titikAudit, masterAudit, hasilB, "audit-sesi");
+  assert.equal(sisa.length, 11);
+  assert.ok(sisa.every((h) => h.status === "HANYA_DI_MASTER"));
+  assert.ok(sisa.every((h) => h.bx === null && h.by === null && h.jarak === null));
+  assert.equal(new Set(sisa.map((h) => h.masterId)).size, 11);
+});
+
+test("audit dua arah menolak sisa master melampaui 25.000 baris", async () => {
+  const { buatSisaMaster } = await import("../src/lib/rumus-jarak");
+  const master: Master[] = [{ id: "m", nama: "M", kategori: "TRAFO", file: "m", total: 25001, dibuat: "" }];
+  const titik = Array.from({ length: 25001 }, (_, i) => ({
+    id: String(i), masterId: "m", deskripsi: `A${i}`, bersih: `A${i}`, x: 107, y: -6.9,
+  }));
+  assert.throws(() => buatSisaMaster(titik, master, [], "s"), /25.000/);
+});

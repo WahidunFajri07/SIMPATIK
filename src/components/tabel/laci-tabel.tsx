@@ -17,7 +17,6 @@ import {
   ChevronDown,
   ChevronUp,
   Expand,
-  ListFilter,
   Minimize2,
   Search,
   Table2,
@@ -128,12 +127,18 @@ const columns = [
         <span className="no-description">Tanpa deskripsi</span>
       ),
   }),
-  col.accessor((h) => `${h.bx.toFixed(6)}, ${h.by.toFixed(6)}`, {
-    id: "koordinatB",
-    header: "Koordinat B (X, Y)",
-    size: 215,
-    cell: (i) => <span className="mono">{i.getValue()}</span>,
-  }),
+  col.accessor(
+    (h) =>
+      h.bx === null || h.by === null
+        ? "Tanpa titik B"
+        : `${h.bx.toFixed(6)}, ${h.by.toFixed(6)}`,
+    {
+      id: "koordinatB",
+      header: "Koordinat B (X, Y)",
+      size: 215,
+      cell: (i) => <span className="mono">{i.getValue()}</span>,
+    },
+  ),
   col.accessor("keputusan", {
     header: "Konfirmasi",
     size: 205,
@@ -155,7 +160,13 @@ export function LaciTabel({
   height,
   onHeight,
   loading,
+  filter,
   onFilter,
+  onVisibleRows,
+  panduanEkspor,
+  latihan = false,
+  onEkspor,
+  onTutupEkspor,
 }: {
   hasil: Hasil[];
   sesi: Sesi | null;
@@ -164,20 +175,21 @@ export function LaciTabel({
   height: number;
   onHeight: (n: number) => void;
   loading: boolean;
+  filter: string;
   onFilter?: (status: string) => void;
+  onVisibleRows?: (ids: string[]) => void;
+  panduanEkspor?: React.ReactNode;
+  latihan?: boolean;
+  onEkspor?: () => void;
+  onTutupEkspor?: () => void;
 }) {
-  const [filter, setFilter] = useState("SEMUA"),
-    [search, setSearch] = useState(""),
+  const [search, setSearch] = useState(""),
     [sorting, setSorting] = useState<SortingState>([]),
     [exportOpen, setExportOpen] = useState(false),
     [exportFormat, setExportFormat] = useState("xlsx"),
     [exportStatus, setExportStatus] = useState("SEMUA"),
     [autoFill, setAutoFill] = useState(false),
     [pending, setPending] = useState(false);
-  // Sinkronkan filter tabel ke layer peta agar keduanya menampilkan hal sama.
-  useEffect(() => {
-    onFilter?.(filter);
-  }, [filter, onFilter]);
   // Tinggi terakhir sebelum layar penuh, supaya tombol perkecil bisa kembali.
   const restore = useRef(45);
   useEffect(() => {
@@ -206,6 +218,14 @@ export function LaciTabel({
     getSortedRowModel: getSortedRowModel(),
   });
   const rows = table.getRowModel().rows;
+  const visibleIds = useMemo(() => rows.map((row) => row.original.id), [rows]);
+  const lastVisibleIds = useRef<string | null>(null);
+  useEffect(() => {
+    const next = visibleIds.join(",");
+    if (next === lastVisibleIds.current) return;
+    lastVisibleIds.current = next;
+    onVisibleRows?.(visibleIds);
+  }, [onVisibleRows, visibleIds]);
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
@@ -261,6 +281,11 @@ export function LaciTabel({
       label: "Tidak ditemukan",
       n: hasil.filter((h) => h.status === "TIDAK_DITEMUKAN").length,
     },
+    {
+      key: "HANYA_DI_MASTER",
+      label: "Tidak ada di Pembanding B",
+      n: hasil.filter((h) => h.status === "HANYA_DI_MASTER").length,
+    },
   ];
   return (
     <section
@@ -298,7 +323,7 @@ export function LaciTabel({
               key={s.key}
               className={`${filter === s.key ? "active" : ""} stat-${s.key.toLowerCase()}`}
               onClick={() => {
-                setFilter(s.key);
+                onFilter?.(s.key);
                 if (height < 20) onHeight(45);
               }}
             >
@@ -312,11 +337,13 @@ export function LaciTabel({
         </div>
         {height < 20 && (
           <Button
+            data-tutorial="ekspor"
             variant="secondary"
             disabled={!sesi || loading}
             onClick={() => {
               setExportStatus(filter);
               setExportOpen(true);
+              onEkspor?.();
             }}
           >
             <ArrowDownToLine size={14} /> Ekspor hasil
@@ -362,16 +389,10 @@ export function LaciTabel({
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <span className="filter-label">
-          <ListFilter size={13} />
-          {filter === "SEMUA"
-            ? "Semua status"
-            : LABEL_STATUS[filter as Hasil["status"]]}
-        </span>
         <select
           aria-label="Filter status"
           value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+          onChange={(e) => onFilter?.(e.target.value)}
         >
           <option value="SEMUA">Semua status</option>
           {Object.entries(LABEL_STATUS).map(([value, label]) => (
@@ -390,11 +411,13 @@ export function LaciTabel({
         </label>
         <div className="export-wrap">
           <Button
+            data-tutorial="ekspor"
             variant="secondary"
             disabled={!sesi || loading}
             onClick={() => {
               if (!exportOpen) setExportStatus(filter);
               setExportOpen(true);
+              onEkspor?.();
             }}
           >
             <ArrowDownToLine size={14} /> Ekspor hasil <ChevronDown size={12} />
@@ -402,10 +425,11 @@ export function LaciTabel({
           {sesi && (
             <Modal
               open={exportOpen}
-              onClose={() => setExportOpen(false)}
+              onClose={() => { setExportOpen(false); onTutupEkspor?.(); }}
               title="Ekspor hasil"
               description="Pilih format dan status data yang ingin diunduh."
             >
+              {panduanEkspor}
               <div className="export-modal-form">
                 <label className="export-auto-fill">
                   <input
@@ -419,6 +443,7 @@ export function LaciTabel({
                   Format
                   <select
                     aria-label="Format ekspor"
+                    data-tutorial="format"
                     value={exportFormat}
                     onChange={(e) => setExportFormat(e.target.value)}
                   >
@@ -443,8 +468,8 @@ export function LaciTabel({
                     ))}
                   </select>
                 </label>
-                <a
-                  className="export-download"
+                {latihan ? <Button disabled>Unduh nonaktif saat latihan</Button> : <a
+                  className="btn btn-primary"
                   href={`/api/konfirmasi?${new URLSearchParams({
                     sesiId: sesi.id,
                     format: exportFormat,
@@ -457,7 +482,7 @@ export function LaciTabel({
                   {exportStatus === "SEMUA"
                     ? "Semua status"
                     : LABEL_STATUS[exportStatus as Hasil["status"]]}
-                </a>
+                </a>}
               </div>
             </Modal>
           )}
@@ -467,6 +492,7 @@ export function LaciTabel({
         className="table-scroll"
         ref={scroller}
         role="grid"
+        data-tutorial="tabel"
         aria-label="Tabel hasil pencocokan"
         aria-rowcount={rows.length + 1}
         aria-colcount={columns.length}
@@ -515,7 +541,9 @@ export function LaciTabel({
                       role="gridcell"
                       style={{ width: c.column.getSize() }}
                     >
-                      {flexRender(c.column.columnDef.cell, c.getContext())}
+                      {latihan && c.column.id === "catatanManual"
+                        ? row.original.catatanManual || "—"
+                        : flexRender(c.column.columnDef.cell, c.getContext())}
                     </div>
                   ))}
                 </div>

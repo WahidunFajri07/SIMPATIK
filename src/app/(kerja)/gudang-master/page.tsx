@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
+import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "framer-motion";
 import {
   Plus,
   Search,
@@ -23,6 +23,7 @@ import { PetakanKolom } from "@/components/modal/petakan-kolom";
 import { Button } from "@/components/ui/button";
 import { api, jumlah } from "@/lib/klien";
 import type { Master } from "@/lib/tipe";
+const BATAS_HAPUS_MASTER = 100;
 function KartuMaster({
   master,
   selected,
@@ -36,12 +37,17 @@ function KartuMaster({
   onUbah: () => void;
   onHapus: () => void;
 }) {
+  const reduceMotion = useReducedMotion();
   const x = useMotionValue(0),
     y = useMotionValue(0),
-    rx = useSpring(useTransform(y, [-0.5, 0.5], [5, -5])),
-    ry = useSpring(useTransform(x, [-0.5, 0.5], [-5, 5]));
+    rx = useSpring(useTransform(y, [-0.5, 0.5], [1.2, -1.2]), { stiffness: 300, damping: 32 }),
+    ry = useSpring(useTransform(x, [-0.5, 0.5], [-1.2, 1.2]), { stiffness: 300, damping: 32 });
   return (
     <motion.article
+      layout={!reduceMotion}
+      initial={false}
+      exit={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, x: 24 }}
+      transition={{ duration: reduceMotion ? 0.15 : 0.28, ease: "easeOut" }}
       className={`master-card ${selected ? "selected" : ""}`}
       style={{
         rotateX: selected ? 0 : rx,
@@ -171,12 +177,12 @@ export default function Page() {
   );
   const visibleIds = visible.map((m) => m.id),
     allVisibleSelected =
-      visibleIds.length > 0 && visibleIds.every((id) => selected.includes(id));
+      visibleIds.length > 0 && visibleIds.slice(0, BATAS_HAPUS_MASTER).every((id) => selected.includes(id));
   function pilihSemuaVisible() {
     setSelected((current) =>
       allVisibleSelected
         ? current.filter((id) => !visibleIds.includes(id))
-        : [...new Set([...current, ...visibleIds])],
+        : [...new Set([...current, ...visibleIds])].slice(0, BATAS_HAPUS_MASTER),
     );
   }
   return (
@@ -259,22 +265,27 @@ export default function Page() {
           <div className="empty-state">Membuka gudang master…</div>
         ) : (
           <div className="master-grid">
+            <AnimatePresence initial={false}>
             {visible.map((m) => (
               <KartuMaster
                 key={m.id}
                 master={m}
                 selected={selected.includes(m.id)}
                 pilih={() =>
-                  setSelected(
-                    selected.includes(m.id)
-                      ? selected.filter((id) => id !== m.id)
-                      : [...selected, m.id],
-                  )
+                  setSelected((current) => {
+                    if (current.includes(m.id)) return current.filter((id) => id !== m.id);
+                    if (current.length >= BATAS_HAPUS_MASTER) {
+                      setToast(`Maksimal ${BATAS_HAPUS_MASTER} master per penghapusan.`);
+                      return current;
+                    }
+                    return [...current, m.id];
+                  })
                 }
                 onUbah={() => setUbah(m)}
                 onHapus={() => setHapus(m)}
               />
             ))}
+            </AnimatePresence>
             {!search && category === "SEMUA" && (
               <button
                 className="add-master-card"
@@ -350,7 +361,8 @@ export default function Page() {
         open={match}
         onClose={() => setMatch(false)}
         mode="tinjauan"
-        masters={masters.filter((m) => selected.includes(m.id))}
+        masters={masters}
+        masterTerpilih={selected}
         onDone={(s) => window.location.assign(`/ruang-kerja?sesi=${s.id}`)}
       />
       <DialogUbahMaster
@@ -380,10 +392,10 @@ export default function Page() {
             method: "DELETE",
             body: JSON.stringify({ ids }),
           });
-          setSelected([]);
+          setMasters((items) => items.filter((m) => !ids.includes(m.id)));
+          setSelected((items) => items.filter((id) => !ids.includes(id)));
           setHapusBanyak(false);
           setToast(`${ids.length} master dihapus.`);
-          void load();
         }}
       />
       <DialogHapus
@@ -397,10 +409,10 @@ export default function Page() {
           if (!hapus) return;
           const namaLama = hapus.nama;
           await api(`/api/master?id=${hapus.id}`, { method: "DELETE" });
-          setSelected(selected.filter((id) => id !== hapus.id));
+          setMasters((items) => items.filter((m) => m.id !== hapus.id));
+          setSelected((items) => items.filter((id) => id !== hapus.id));
           setHapus(null);
           setToast(`Master “${namaLama}” dihapus.`);
-          void load();
         }}
       />
       {toast && (
